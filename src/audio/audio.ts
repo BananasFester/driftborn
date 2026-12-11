@@ -19,8 +19,8 @@ import { PIECES, PieceId } from './musicData';
 
 export type Sfx =
   | 'blaster' | 'cannon' | 'hit_hull' | 'hit_shield' | 'hit_rock' | 'explode_small' | 'explode_big' | 'rock_break'
-  | 'pickup_scrap' | 'pickup_ore' | 'pickup_crystal' | 'credits' | 'build_place' | 'build_remove' | 'repair'
-  | 'jettison' | 'error' | 'dock' | 'undock' | 'click' | 'ui_open' | 'comm' | 'alarm' | 'quest_start'
+  | 'wreck_break' | 'pickup_scrap' | 'pickup_ore' | 'pickup_crystal' | 'credits' | 'build_place' | 'build_remove'
+  | 'repair' | 'jettison' | 'error' | 'dock' | 'undock' | 'click' | 'ui_open' | 'comm' | 'alarm' | 'quest_start'
   | 'quest_done' | 'blueprint' | 'death' | 'respawn';
 
 interface SfxDef {
@@ -45,6 +45,7 @@ const SFX: Record<Sfx, SfxDef> = {
   explode_small: { vol: 0.85, gap: 0.04, spread: 0.07, max: 4 },
   explode_big: { vol: 1, gap: 0.1, spread: 0.04, max: 2 },
   rock_break: { vol: 0.8, gap: 0.05, spread: 0.06, max: 3 },
+  wreck_break: { vol: 0.8, gap: 0.05, spread: 0.06, max: 3 },
   pickup_scrap: { vol: 0.55, gap: 0.05, spread: 0.08, max: 3 },
   pickup_ore: { vol: 0.55, gap: 0.05, spread: 0.08, max: 3 },
   pickup_crystal: { vol: 0.6, gap: 0.06, spread: 0.05, max: 3 },

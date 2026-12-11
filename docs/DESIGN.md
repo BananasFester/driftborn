@@ -27,7 +27,9 @@ All characters, factions, story and art are original.
       └───────────────────── sell, buy blueprints, take quests ◄──────────┘
 ```
 
-- **Mine** asteroids for ore and crystal, cut wrecks for scrap (hold right mouse, or hold MINE on touch).
+- **Mine** asteroids for ore and crystal, cut wrecks for scrap (hold right mouse, or hold MINE on touch). The laser
+  carves chunks out of whatever it cuts: the pieces tumble away, ore streaks into the hold, and a mined-out rock
+  breaks apart (a wreck into hull sections).
 - **Build** (B): place modules on a grid attached to your core. Costs resources. Removing refunds 50%.
 - **Fight**: turret weapons aim at the cursor. Destroyed ships drop scrap, credits, sometimes blueprints.
 - **Dock** (E) at friendly stations: sell cargo, repair, buy blueprints, save.
@@ -103,8 +105,11 @@ recordings; there are no synth beeps.
   distorted guitars and war drums on open fifths (no third, so never a cheery major), mixed with foley: a bolt
   slamming home, a burst of data chatter, the reprint machinery spooling up, a comm signal breaking up. They duck
   the music for their length.
-- **Effects** are industrial and lo-fi: heavy metal, hydraulics, relays and radio static, driven and bit-crushed.
-  No bells, chimes or coin jingles.
+- **Effects** are industrial: heavy metal, hydraulics, relays and radio static, driven hard. UI and story sounds
+  are also bit-crushed. Weapons and explosions never are, and never use pitched laser sweeps, because both sound
+  like an old arcade game. Those are layered like film sound instead: a recorded gunshot crack, a drum-and-punch
+  boom, a broadband blast that darkens as it fades, a rolling roar and a tail of falling debris. A wreck cut apart
+  groans, crunches and clatters. No bells, chimes or coin jingles.
 - **World sounds** (other ships' fire, explosions, hits) are panned by screen position and fade out off screen.
 - **Loops:** the engine hum follows thrust, and the mining laser crackles while it cuts rock.
 - **Low-hull alarm:** sounds while under fire at below a quarter hull.

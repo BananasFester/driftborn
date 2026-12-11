@@ -32,6 +32,26 @@ export function drawGlow(ctx: CanvasRenderingContext2D, color: string, x: number
   ctx.globalAlpha = a;
 }
 
+const dust = new Map<string, HTMLCanvasElement>();
+
+/** A soft puff of dust in a given colour (rock dust off a mining cut), for normal blending. */
+export function dustSprite(color: string): HTMLCanvasElement {
+  let cv = dust.get(color);
+  if (cv) return cv;
+  const S = 48;
+  const [c, g] = makeCanvas(S, S);
+  const col = hex(color);
+  const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  grad.addColorStop(0, rgb(col, 0.6));
+  grad.addColorStop(0.5, rgb(col, 0.28));
+  grad.addColorStop(1, rgb(col, 0));
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  dust.set(color, c);
+  cv = c;
+  return cv;
+}
+
 /** Soft smoke puff sprite (grey, normal blending). */
 let smoke: HTMLCanvasElement | null = null;
 export function smokeSprite(): HTMLCanvasElement {

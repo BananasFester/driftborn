@@ -3,6 +3,7 @@ import { rng } from '../core/rng';
 import { fireWeapons } from './combat';
 import type { Game } from './game';
 import type { Rock } from './entities';
+import { beamContactFx, inView, rockSurface } from './mining';
 import type { Ship } from './ship';
 
 export type AIRole = 'raider' | 'miner' | 'guard' | 'husk';
@@ -131,8 +132,13 @@ function mine(game: Game, ship: Ship, ai: AIState, dt: number): void {
   const miner = ship.modules.find((m) => m.type === 'miner');
   if (miner) {
     const from = ship.moduleWorldPos(miner);
-    const dir = angleTo(from, rock.pos);
-    ship.beam = { from, to: add(from, fromAngle(dir, Math.max(0, dist(from, rock.pos) - rock.radius * 0.8))), color: '#ffcf7d' };
+    const d = dist(from, rock.pos);
+    const dir = fromAngle(angleTo(from, rock.pos), 1);
+    // To the rock's real surface if it's known; NPC beams make sparks but don't cut (they don't take anything).
+    const t = rockSurface(rock, from, dir, Math.max(0, d - rock.radius * 1.7), d) ?? Math.max(0, d - rock.radius * 0.8);
+    const to = add(from, scale(dir, t));
+    ship.beam = { from, to, color: '#ffcf7d', hot: true };
+    if (inView(game, to)) beamContactFx(game, rock, to, dir, dt, false);
   }
 }
 

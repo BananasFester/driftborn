@@ -41,6 +41,7 @@ src/
     factions.ts  faction info + Reputation (hostility rules)
     ai.ts        NPC behaviour (raider / miner / guard / husk roles)
     combat.ts    weapons, projectiles, station turrets
+    mining.ts    mining laser contact: finds the cut surface, carves cuts, sparks/dust/nuggets, mined-out breakup
     spawner.ts   population caps driven by story flags
     world.ts     sector generation (seeded): stations, POIs, rocks
     loot.ts, fx.ts, events.ts, save.ts, entities.ts, types.ts
@@ -51,7 +52,9 @@ src/
     renderer.ts  world pass: draw order, particles, pickups, beams, projectiles, overlay
     shipArt.ts   procedural ship sprites: hull plating, per-module hardware, faction palettes,
                  grime pass, emissive layer, live turret heads / engine plumes / nav lights / damage
-    rockArt.ts   lit asteroid + crystal sprites (height-field shading), broken-wreck sprites
+    rockArt.ts   lit asteroid + crystal sprites (height-field shading), broken-wreck sprites; carves mining cuts
+                 into them and cuts out the pieces that fly off
+    pieces.ts    fixed pool of small canvases for pieces cut off rocks (reused round-robin)
     stationArt.ts  Haven and Gallows Rock, built from the rock and ship generators
     spaceArt.ts  tiling painted nebulae (blended by region), star layers, planets, sun, vignette
     glow.ts, noise.ts  glow/smoke sprites; seeded value noise, fbm, colour helpers
@@ -71,6 +74,10 @@ src/
 - **Story flags** (`game.flags`) gate spawner pressure and world state (`reaverPressure`, `rustAwake`, `act1Complete`).
 - **Ship-local space:** +x is the bow. Module cells are `CELL` (20) world units apart. The core is at (0,0).
 - **Art is procedural and cached.** Ship sprites are keyed by layout + style (`shipSprite`), rocks by id, stations by id, so generation cost is paid once. A new module type needs an entry in `MODULE_ART` (shipArt.ts). Faction looks live in `PALETTES`. Light comes from the upper left everywhere; keep new art consistent with that.
+  Mining carves rocks: each cut is a `Scar` on the `Rock`, cut out of the cached sprite (and replayed if the sprite
+  is regenerated), and the cut-out material flies off as a `piece` particle from the `render/pieces.ts` pool. The
+  laser stops at `Rock.profile`, the surface read from the sprite the first time a laser touches the rock and
+  lowered by every cut.
 - **UI** panels are HTML strings with `data-action` buttons routed through `UI.action`. Panels pause the simulation (`game.paused`).
   Settings belong in Options (`optionsHtml`, reachable from the title screen and the pause menu); the volumes persist
   in `localStorage` (`driftborn.audio`, versioned).
@@ -91,6 +98,9 @@ src/
   oscillators. Keep them dark and gritty: no bells, celesta, harp, chimes or major-key fanfares (stings sit on open
   fifths). The soundfont's effect samples render about 20 dB below Kenney's foley, so pass sources through `nz()`
   before layering or they vanish; check every new effect in `.audio/build/sfx/waveforms.png`.
+  Weapons and explosions get no pitched sweeps and no bit-crush (both read as an 80s arcade game): layer them from
+  the `crack`, `boom`, `wnoise` + `darken` and `crackle` helpers. The soundfont's Explosion and Gun Shot samples
+  have almost nothing above 4 kHz, so they only work as body under those broadband layers.
 - **Music** follows `Game.audioFrame()`: a mood (title, explore, docked, hollow) picks the piece, and hostiles
   within 1000 units bring in the looping combat piece over it. Pieces are written by hand in `audio/songs.py`
   (`NOTE:beats` melodies, chord charts, a per-section dynamics map); `render_music.py` checks every bar's length and

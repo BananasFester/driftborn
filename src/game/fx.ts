@@ -4,7 +4,7 @@ import type { ParticleKind } from './entities';
 import type { Game } from './game';
 import type { Ship } from './ship';
 
-function emit(game: Game, kind: ParticleKind, pos: Vec, vel: Vec, life: number, color: string, size: number, drag = 1.5, spin = 0): void {
+export function emit(game: Game, kind: ParticleKind, pos: Vec, vel: Vec, life: number, color: string, size: number, drag = 1.5, spin = 0): void {
   game.particles.push({ pos: { ...pos }, vel, life, maxLife: life, color, size, drag, kind, rot: rng.range(0, Math.PI * 2), spin });
 }
 

@@ -15,6 +15,32 @@ export interface WreckPlate {
   shade: string;
 }
 
+/** Angle steps in a rock's surface profile (Rock.profile). */
+export const PROFILE_N = 96;
+
+/** A cut made by a mining laser, in the rock's sprite space: world units at full size, before rotation. */
+export interface Scar {
+  x: number;
+  y: number;
+  r: number;
+  /** Shapes the cut's jagged outline, the same every time it's drawn. */
+  seed: number;
+  /** Game time of the cut: its edge glows for a moment. */
+  t: number;
+}
+
+/** A piece cut out of a sprite into a pool canvas (render/pieces.ts), drawn by a 'piece' particle. */
+export interface PieceRef {
+  slot: number;
+  gen: number;
+  /** Pixels used in the slot. */
+  pw: number;
+  ph: number;
+  /** Size in the world. */
+  w: number;
+  h: number;
+}
+
 let ROCK_ID = 1;
 
 /** Anything you can point a mining laser at: asteroids (ore), crystal rocks, and wrecks (scrap). */
@@ -36,6 +62,17 @@ export class Rock {
   infested = false;
   dead = false;
   hitFlash = 0;
+  /** Cuts made by mining. The renderer cuts them out of the sprite (again, if the sprite is ever regenerated). */
+  scars: Scar[] = [];
+  /**
+   * The outermost solid radius at PROFILE_N angles, in sprite space: read from the sprite the first time a
+   * mining laser touches the rock, and lowered by every cut, so the laser stops at the surface it has cut.
+   */
+  profile: Float32Array | null = null;
+  /** The profile before any mining, to tell how deep a spot has been cut. */
+  profile0: Float32Array | null = null;
+  /** Mining progress towards the next cut. */
+  carve = 0;
 
   constructor(kind: RockKind, pos: Vec, baseRadius: number, amount: number, r: Rng) {
     this.kind = kind;
@@ -93,7 +130,7 @@ export interface Pickup {
   dead: boolean;
 }
 
-export type ParticleKind = 'spark' | 'smoke' | 'flash' | 'ring' | 'debris' | 'ember';
+export type ParticleKind = 'spark' | 'smoke' | 'flash' | 'ring' | 'debris' | 'ember' | 'piece' | 'dust' | 'nugget';
 
 export interface Particle {
   pos: Vec;
@@ -107,6 +144,10 @@ export interface Particle {
   kind?: ParticleKind;
   rot?: number;
   spin?: number;
+  /** 'piece': the cut-out image it shows. */
+  piece?: PieceRef;
+  /** 'nugget': the ship it flies into. */
+  home?: { pos: Vec; dead: boolean };
 }
 
 export interface FloatText {

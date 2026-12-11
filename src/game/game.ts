@@ -17,6 +17,7 @@ import { EventBus } from './events';
 import { FACTIONS, Reputation } from './factions';
 import { burst, explosion, floatText, jettisonFx, shipDamageFx } from './fx';
 import { dropLoot, spawnPickups } from './loot';
+import { beamContactFx, crumble, mineCut, nugget, rockSurface } from './mining';
 import { MODULES, STARTING_UNLOCKS } from './modules';
 import { readSave, writeSave } from './save';
 import { Ship } from './ship';
@@ -273,6 +274,7 @@ export class Game {
     }
     for (const pt of this.particles) {
       pt.life -= dt;
+      if (pt.home) this.homeIn(pt, dt);
       pt.pos.x += pt.vel.x * dt;
       pt.pos.y += pt.vel.y * dt;
       const d = Math.max(0, 1 - pt.drag * dt);
@@ -441,18 +443,30 @@ export class Game {
         hit = r;
       }
     }
+    // The circle test above picks the rock; the beam itself stops at its real surface, cuts and all.
+    let touching = false;
+    if (hit) {
+      const t = rockSurface(hit, origin, dir, Math.max(0, hitT - hit.radius * 0.8), Math.min(p.stats.miningRange + hit.radius * 0.6, hitT + hit.radius * 1.9));
+      if (t !== null) {
+        hitT = t;
+        touching = true;
+      }
+    }
     const end = add(origin, scale(dir, hitT));
-    p.beam = { from: origin, to: end, color: '#7dffb2' };
+    p.beam = { from: origin, to: end, color: '#7dffb2', hot: touching };
     this.mineHit = !!hit;
     if (!hit) return;
 
     hit.hitFlash = 0.06;
-    if (rng.chance(dt * 20)) burst(this, end, RESOURCE_INFO[hit.resource].color, 1, 60, 0.4, 2.5);
+    if (touching) beamContactFx(this, hit, end, dir, dt, true);
+    else if (rng.chance(dt * 20)) burst(this, end, RESOURCE_INFO[hit.resource].color, 1, 60, 0.4, 2.5);
     if (this.cargoFree() <= 0) {
       this.warn('cargo', hints('{cargoFull}'), '#ff9a5e', 4);
       return;
     }
-    this.mineAccum += p.stats.miningRate * (hit.kind === 'crystal' ? 0.5 : 1) * dt;
+    const gain = p.stats.miningRate * (hit.kind === 'crystal' ? 0.5 : 1) * dt;
+    this.mineAccum += gain;
+    if (touching) mineCut(this, hit, end, dir, gain / hit.maxAmount);
     if (this.mineAccum >= 1) {
       const whole = Math.floor(this.mineAccum);
       this.mineAccum -= whole;
@@ -462,16 +476,36 @@ export class Game {
         this.addCargo(hit.resource, n);
         audio.sfx(`pickup_${hit.resource}`, { vol: 0.35 });
         floatText(this, end, `+${n} ${RESOURCE_INFO[hit.resource].name}`, RESOURCE_INFO[hit.resource].color);
+        for (let i = 0; i < Math.min(n, 3); i++) nugget(this, end, hit.resource, p);
       }
       if (hit.amount <= 0) this.destroyRock(hit);
     }
   }
 
+  /** A mined nugget flying into the ship: it curves in faster and faster, and vanishes on arrival. */
+  private homeIn(pt: Particle, dt: number): void {
+    const home = pt.home!;
+    if (home.dead) {
+      pt.home = undefined;
+      return;
+    }
+    const dx = home.pos.x - pt.pos.x;
+    const dy = home.pos.y - pt.pos.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 12) {
+      pt.life = 0;
+      return;
+    }
+    const speed = 160 + 700 * (1 - pt.life / pt.maxLife);
+    const k = Math.min(1, dt * 7);
+    pt.vel.x += ((dx / d) * speed - pt.vel.x) * k;
+    pt.vel.y += ((dy / d) * speed - pt.vel.y) * k;
+  }
+
   destroyRock(rock: Rock): void {
     rock.dead = true;
-    audio.sfxAt('rock_break', rock.pos);
-    const color = rock.kind === 'wreck' ? '#6d7580' : rock.kind === 'crystal' ? '#7ff0ff' : '#8a7360';
-    burst(this, rock.pos, color, 18, 90, 1.2, 4);
+    audio.sfxAt(rock.kind === 'wreck' ? 'wreck_break' : 'rock_break', rock.pos);
+    crumble(this, rock);
     if (rock.blueprint) {
       this.pickups.push({ pos: { ...rock.pos }, vel: { x: 0, y: 0 }, kind: 'blueprint', amount: 1, blueprint: rock.blueprint, life: 600, dead: false });
       this.msg('Something valuable was buried in that wreck.', '#d39bff');

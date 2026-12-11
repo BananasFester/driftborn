@@ -3,9 +3,10 @@ Build Driftborn's sound effects from recordings: Kenney's CC0 foley (metal, plat
 and the recorded effect samples in the GeneralUser GS soundfont (gunshot, explosion, thunder, jet, burst, siren,
 radio interference, engine, creaking door), processed into sci-fi sounds.
 
-The palette is dark and gritty: heavy metal, hydraulics, relays and radio static, driven and crushed. Story stings
-are low brass, guitars and war drums on open fifths (no third, so never a cheery major fanfare), mixed with that
-same foley. No bells, celesta, harp or coin jingles.
+The palette is dark and gritty: heavy metal, hydraulics, relays and radio static, driven and crushed. Weapons and
+explosions skip the crush and are layered like film sound instead (see the effects section). Story stings are low
+brass, guitars and war drums on open fifths (no third, so never a cheery major fanfare), mixed with that same
+foley. No bells, celesta, harp or coin jingles.
 
 Output: public/audio/sfx.json  {"loops": {name: seconds}, "clips": {"name.variant": base64 mono MP3}}
 Analysis: .audio/build/sfx/report.txt and waveforms.png
@@ -210,31 +211,107 @@ def loopify(x: np.ndarray, start: float, period: float, xfade: float = 0.25) -> 
 
 
 # ------------------------------------------------------------------------------------------------ effects
+#
+# The soundfont's own Explosion, Gun Shot, Car-Crash and Punch are low-rate recordings with almost nothing above
+# 4 kHz: on their own they sound muffled and retro. They're kept as body only, under broadband recordings (one
+# shot of the Machine Gun, the first instant of a crash cymbal, White Noise, Applause, Rain) that carry the crack
+# and the crackle. No pitched sweeps and no bit-crushing in weapons and explosions: those make them sound like
+# an old arcade game.
+
+def wnoise(dur: float) -> np.ndarray:
+    """Broadband noise: a steady stretch of the soundfont's recorded 'White Noise Wave', peak-normalised."""
+    return nz(seg(sfnote('12-122', 'C4', 4.5), 0.25, dur, 0.002, 0.01))
+
+
+def darken(x: np.ndarray, f0: float, f1: float, curve: float = 1.0, order: int = 2) -> np.ndarray:
+    """A low-pass closing from f0 to f1 Hz (log scale) across the clip: a blast losing its top end as it spreads."""
+    f, t, z = signal.stft(x, SR, nperseg=1024, noverlap=768)
+    u = np.clip(t / (len(x) / SR), 0, 1) ** curve
+    fc = f0 * (f1 / f0) ** u
+    h = 1 / np.sqrt(1 + (f[:, None] / fc[None, :]) ** (2 * order))
+    _, y = signal.istft(z * h, SR, nperseg=1024, noverlap=768)
+    return dsp.fit(y.astype(np.float32), len(x))
+
+
+def turbulence(n: int, rng, rate: float = 9.0, depth: float = 0.55) -> np.ndarray:
+    """A random swell and sag (a fireball rolling over): a roar multiplied by it is no longer a smooth fade."""
+    k = max(2, int(n / SR * rate))
+    pts = rng.uniform(1 - depth, 1.0, k + 2)
+    e = np.interp(np.linspace(0, k + 1, n), np.arange(k + 2), pts).astype(np.float32)
+    w = np.hanning(max(3, int(0.03 * SR)))
+    return np.convolve(e, w / w.sum(), mode='same').astype(np.float32)
+
+
+def crackle(rng, t0: float, t1: float, rate0: float, rate1: float, gain: float) -> list:
+    """Burning debris: sparse sharp grains of recorded applause and rain (high-passed), thinning out from rate0 to
+    rate1 per second and getting quieter."""
+    srcs = (hpf(nz(sfnote('0-126', 'C4', 3.0)), 1800, 2), hpf(nz(sfnote('1-122', 'C4', 3.0)), 2600, 2))
+    out, t = [], t0
+    while True:
+        u = min(1.0, (t - t0) / max(1e-3, t1 - t0))
+        t += rng.exponential(1 / (rate0 * (rate1 / rate0) ** u))
+        if t >= t1:
+            return out
+        g = seg(srcs[rng.integers(2)], rng.uniform(1.15, 2.7), rng.uniform(0.003, 0.014), 0.0005, 0.003)
+        out.append((g / (np.abs(g).max() + 1e-9), t, gain - 9 * u - rng.uniform(0, 7)))
+
+
+def crack(v: int, rate: float = 1.0, length: float = 0.07) -> np.ndarray:
+    """A blast's first instant: one recorded machine-gun shot, a crash cymbal's attack and a heavy metal strike,
+    driven hard. Broadband, so it cuts through where the soundfont's old samples can't."""
+    shot = seg(nz(sfnote('1-127', 'C4', 1.0)), 0.0, length, 0.0005, length * 0.4)
+    sizzle = hpf(seg(nz(sfnote('11-119', 'C4', 2.0)), 0.0, length + 0.01, 0.0005, length * 0.7), 2500, 2)
+    strike = decay(nz(imp('metal_heavy', v)), 0.06)
+    x = layer((repitch(shot, rate), 0, 0), (sizzle, 0, -5), (repitch(strike, 0.8 * rate), 0, -3), length=length + 0.05)
+    return drive(x, 0.7)
+
+
+def boom(rate: float = 0.6, v: int = 0) -> np.ndarray:
+    """The body blow: taiko and concert bass drum tuned down with a heavy punch, low-passed, then driven so the
+    weight still reads on a phone speaker (the drive adds harmonics a small speaker can play)."""
+    taiko = repitch(nz(sfnote('0-116', 'C2', 1.5)), rate)
+    bass = repitch(nz(sfnote('8-116', 'C2', 1.5)), rate * 1.1)
+    punch = repitch(nz(imp('punch_heavy', v)), rate * 1.15)
+    x = drive(lpf(layer((taiko, 0, 0), (bass, 0, -2), (punch, 0, -1)), 700, 2), 0.55)
+    return hpf(x, 45, 2)  # below that it's inaudible, yet it would count towards the clip's level
+
 
 def blaster(v: int) -> np.ndarray:
-    # A broadband strike (heavy metal + plate, first few ms) sent down the dispersive chain: the highs arrive at
-    # once and the lows ~0.1 s later, so it comes out as a falling 'peeew'.
-    w = int(0.008 * SR)
-    fade = np.hanning(2 * w)[w:]
-    strike = imp('metal_heavy', v)[:w] * fade + 0.7 * imp('plate_medium', v + 1)[:w] * fade
-    strike = repitch(strike, (0.8, 0.9, 0.72)[v])
-    pew = disperse(strike, (200, 180, 220)[v], (-0.93, -0.925, -0.935)[v])
-    pew = hpf(pew, 220, 2)
-    ring = decay(repitch(imp('metal_light', v + 2), (1.7, 1.5, 1.9)[v]), 0.16)
-    snap = decay(hpf(sfnote('0-127', 'C5', 0.5), 1500, 2), 0.03)
-    x = layer((pew, 0, 0), (ring, 0, -14), (snap, 0, -18), length=0.3)
-    return drive(x, 0.3) * dsp.env(len(x), 0.001, 0.3, 0.0, 1.3)
+    # A bolt leaving the emitter: a punch and a drum hit for weight, a short broadband crack, the old gunshot as
+    # mid-range body, a brief electrical 'kzzt' (radio static, band-passed and sagging like a dying arc, not a
+    # clean 'pew'), the emitter's mechanical clack, and a puff of exhaust closing down.
+    rng = np.random.default_rng(50 + v)
+    n = int(0.3 * SR)
+    thump = decay(lpf(repitch(nz(imp('punch_medium', v)), (0.85, 0.8, 0.9)[v]), 1800, 2), 0.12)
+    kick = hpf(drive(lpf(decay(repitch(nz(sfnote('0-116', 'C2', 1.5)), (1.0, 0.92, 1.08)[v]), 0.16), 500, 2), 0.5), 80, 2)
+    snap = crack(v + 1, (1.1, 1.0, 1.2)[v], 0.035)
+    body = decay(lpf(repitch(nz(sfnote('0-127', 'C5', 0.5)), (0.78, 0.74, 0.82)[v]), 2400, 2), 0.18)
+    zap = seg(static(), rng.uniform(0.2, 1.5), 0.2, 0.001, 0.02)
+    zap = drive(bpf(glide(zap, 1.25, 0.8, 0.07), 700, 3400, 2), 0.6) * dsp.env(int(0.07 * SR), 0.001, 0.07, 0.0, 1.6)
+    mech = layer((decay(repitch(nz(imp('metal_light', v + 2)), (1.35, 1.25, 1.45)[v]), 0.03), 0, 0),
+                 (decay(repitch(tick(), 1.3), 0.03), 0.004, -4))
+    air = darken(wnoise(0.22), 4500, 500) * dsp.env(int(0.22 * SR), 0.002, 0.22, 0.0, 2.4)
+    x = layer((thump, 0, 0), (kick, 0, -6), (snap, 0, -6), (body, 0, -3), (zap, 0.003, -11), (mech, 0, -12),
+              (air, 0.002, -19))
+    x = room(x, 0.35, 0.1, seed=5 + v)
+    return drive(hpf(dsp.fit(x, n), 55, 2), 0.45) * dsp.env(n, 0.0005, 0.3, 0.0, 1.7)
 
 
 def cannon(v: int) -> np.ndarray:
-    boom = repitch(sfnote('0-127', 'C4', 0.6), (0.62, 0.55)[v])
-    thump = repitch(imp('punch_heavy', v), 0.7)
-    body = decay(repitch(imp('plate_heavy', v + 1), 0.55), 0.6)
-    strike = imp('metal_heavy', v)[:int(0.01 * SR)]
-    choom = lpf(disperse(strike, 160, -0.95), 2500, 2)
-    blast = decay(lpf(sfnote('9-125', 'C4', 0.6), 3000, 2), 0.5)
-    x = layer((boom, 0, 0), (thump, 0, -2), (body, 0.005, -9), (choom, 0, -4), (blast, 0, -8), length=0.9)
-    return drive(hpf(x, 45, 2), 0.25) * dsp.env(int(0.9 * SR), 0.001, 0.85, 0.0, 1.8)
+    # A mass driver: a broadband crack over a deep drum-and-punch boom, the hull ringing from the recoil, a blast
+    # of air closing down, the breech clanking back, and a few crackles.
+    rng = np.random.default_rng(60 + v)
+    n = int(0.9 * SR)
+    snap = crack(v, (0.85, 0.8)[v])
+    low = boom((0.62, 0.56)[v], v)
+    body = decay(repitch(nz(imp('plate_heavy', v + 1)), 0.55), 0.6)
+    old = decay(lpf(repitch(nz(sfnote('0-127', 'C4', 0.6)), (0.62, 0.55)[v]), 2200, 2), 0.5)
+    air = darken(wnoise(0.7), 6000, 380, 0.7) * dsp.env(int(0.7 * SR), 0.002, 0.7, 0.0, 2.0)
+    clank = decay(repitch(nz(imp('metal_heavy', v + 2)), 0.62), 0.25)
+    x = layer((snap, 0, -2), (low, 0, 0), (body, 0.004, -10), (old, 0, -6), (air, 0.003, -11), (clank, 0.07, -15),
+              *crackle(rng, 0.05, 0.5, 30, 6, -24))
+    x = room(x, 0.6, 0.12, seed=7 + v)
+    return drive(hpf(dsp.fit(x, n), 45, 2), 0.35) * dsp.env(n, 0.0005, 0.9, 0.0, 1.8)
 
 
 def hit_hull(v: int) -> np.ndarray:
@@ -261,28 +338,53 @@ def hit_rock(v: int) -> np.ndarray:
 
 
 def explode_small(v: int) -> np.ndarray:
+    # Crack, then the body blow; the pressure wave closing from a hiss to a rumble; a rolling roar; the old
+    # Explosion sample as body only; wreckage clattering away; burning debris crackling out.
     rng = np.random.default_rng(10 + v)
-    core = decay(repitch(sfnote('3-127', 'C4', 1.5), (0.8, 0.72)[v]), 1.4, 1.6)
-    crack = decay(repitch(sfnote('0-127', 'C4', 0.6), 0.5), 0.5)
-    metal = decay(repitch(imp('plate_heavy', v + 2), 0.6), 0.7)
-    rumble = decay(lpf(repitch(sfnote('2-122', 'C4', 2.0), 0.9), 900, 2), 1.4, 1.4)
-    debris = scatter(rng, [imp('metal_light', i) for i in range(5)] + [imp('glass_light', i) for i in range(3)],
-                     7, 0.06, 0.7, -14)
-    x = layer((core, 0, 0), (crack, 0, -4), (metal, 0.01, -9), (rumble, 0, -5), *debris, length=1.5)
-    return drive(hpf(x, 40, 2), 0.3) * dsp.env(int(1.5 * SR), 0.001, 1.45, 0.0, 1.6)
+    n = int(1.5 * SR)
+    snap = crack(v, (0.9, 0.82)[v])
+    low = boom((0.6, 0.54)[v], v)
+    core = darken(decay(repitch(nz(sfnote('3-127', 'C4', 1.5)), (0.72, 0.66)[v]), 1.1, 1.8), 5000, 1000)
+    blast = darken(wnoise(1.0), 9000, 400, 0.6) * dsp.env(int(1.0 * SR), 0.003, 1.0, 0.0, 2.6)
+    roar = lpf(seg(nz(sfnote('2-122', 'C4', 4.0)), (0.1, 0.4)[v], 1.1, 0.01, 0.4), 900, 2)
+    roar = roar * turbulence(len(roar), rng) * dsp.env(len(roar), 0.03, 1.1, 0.0, 1.8)
+    crunch = decay(lpf(repitch(nz(sfnote('4-125', 'C4', 2.0)), (0.8, 0.74)[v]), 3500, 2), 0.6)
+    debris = scatter(rng, [nz(imp('metal_light', i)) for i in range(5)] + [nz(imp('metal_medium', i)) for i in range(5)]
+                     + [nz(imp('tin_medium', i)) for i in range(3)], 7, 0.07, 0.9, -12, (0.7, 1.15))
+    x = layer((snap, 0, -2), (low, 0, -6), (core, 0.005, 0), (blast, 0.002, -5), (roar, 0.02, -3), (crunch, 0.01, -6),
+              *debris, *crackle(rng, 0.06, 1.2, 70, 5, -17))
+    x = dsp.fit(room(x, 1.0, 0.15, seed=11 + v), n)
+    x = x * 0.5 + drive(x, 0.6) * 0.5
+    x = dsp.compress(x / (np.abs(x).max() + 1e-9), -16, 2.5, 0.004, 0.15)
+    return dsp.tape(hpf(x, 35, 2), 0.3) * dsp.env(n, 0.0005, 0.6, 0.9, 1.3)
 
 
 def explode_big(v: int) -> np.ndarray:
+    # As explode_small, plus a second detonation 0.2 s in (something inside going up), the structure groaning as
+    # it tears, a long rolling roar over a deep jet-like rumble, and heavier wreckage for two seconds.
     rng = np.random.default_rng(20 + v)
-    rumble = decay(lpf(repitch(sfnote('2-122', 'C4', 3.0), 0.7), 1200, 2), 2.6, 1.3)
-    core = decay(repitch(sfnote('3-127', 'C4', 2.0), 0.62), 2.0, 1.5)
-    thump = repitch(imp('punch_heavy', 3), 0.5)
-    groan = decay(repitch(imp('bell_heavy', 2), 0.45), 1.8)
-    fire = decay(lpf(repitch(sfnote('9-125', 'C4', 1.0), 0.6), 2500, 2), 1.0)
-    debris = scatter(rng, [imp('metal_light', i) for i in range(5)] + [imp('metal_medium', i) for i in range(5)]
-                     + [imp('glass_light', i) for i in range(5)], 14, 0.08, 1.6, -13, (0.7, 1.3))
-    x = layer((rumble, 0, -2), (core, 0, 0), (thump, 0, -2), (groan, 0.04, -10), (fire, 0.02, -7), *debris, length=2.8)
-    return drive(hpf(x, 35, 2), 0.35) * dsp.env(int(2.8 * SR), 0.001, 2.75, 0.0, 1.5)
+    n = int(3.0 * SR)
+    snap = crack(v, 0.78)
+    snap2 = crack(v + 2, 0.7)
+    low = boom(0.5, v)
+    low2 = boom(0.56, v + 1)
+    core = darken(decay(repitch(nz(sfnote('3-127', 'C4', 2.0)), 0.58), 2.0, 1.4), 4200, 500)
+    blast = darken(wnoise(2.2), 8000, 300, 0.55) * dsp.env(int(2.2 * SR), 0.004, 2.2, 0.0, 2.2)
+    roar = lpf(seg(nz(sfnote('2-122', 'C4', 4.0)), 0.0, 2.7, 0.02, 0.8), 800, 2)
+    roar = roar * turbulence(len(roar), rng, 7, 0.6) * dsp.env(len(roar), 0.06, 2.7, 0.0, 1.2)
+    rumble = darken(seg(nz(sfnote('7-125', 'C4', 3.0)), 0.5, 2.4, 0.15, 1.0), 900, 200)
+    groan = decay(repitch(nz(sfnote('2-124', 'C4', 1.5)), 0.5), 1.4)
+    crunch = decay(lpf(repitch(nz(sfnote('4-125', 'C4', 2.0)), 0.7), 3200, 2), 0.9)
+    debris = scatter(rng, [nz(imp('metal_light', i)) for i in range(5)] + [nz(imp('metal_medium', i)) for i in range(5)]
+                     + [nz(imp('metal_heavy', i)) for i in range(5)] + [nz(imp('plate_medium', i)) for i in range(3)],
+                     14, 0.1, 2.0, -11, (0.6, 1.1))
+    x = layer((snap, 0, -2), (low, 0, -4), (snap2, 0.21, -6), (low2, 0.21, -7), (core, 0.01, 0), (blast, 0.003, -5),
+              (roar, 0.03, -2), (rumble, 0.15, -9), (groan, 0.32, -12), (crunch, 0.02, -6),
+              *debris, *crackle(rng, 0.08, 2.6, 80, 4, -16))
+    x = dsp.fit(room(x, 1.8, 0.2, seed=21), n)
+    x = x * 0.5 + drive(x, 0.6) * 0.5
+    x = dsp.compress(x / (np.abs(x).max() + 1e-9), -22, 3.0, 0.004, 0.25)
+    return dsp.tape(hpf(x, 30, 2), 0.3) * dsp.env(n, 0.0005, 0.5, 2.5, 1.0)
 
 
 def rock_break(v: int) -> np.ndarray:
@@ -294,6 +396,21 @@ def rock_break(v: int) -> np.ndarray:
                      9, 0.05, 0.6, -10, (1.0, 1.6))
     x = layer((crack, 0, 0), (split, 0.02, -4), (sub, 0, -2), *rubble, length=1.1)
     return x * dsp.env(len(x), 0.001, 1.05, 0.0, 1.5)
+
+
+def wreck_break(v: int) -> np.ndarray:
+    # A cut-up wreck giving way: the frame groans, plates buckle with a heavy crunch, and the pieces clatter apart.
+    rng = np.random.default_rng(70 + v)
+    n = int(1.2 * SR)
+    groan = decay(repitch(nz(sfnote('2-124', 'C4', 1.2)), (0.62, 0.55)[v]), 0.7)
+    crunch = layer((repitch(nz(imp('metal_heavy', v)), 0.7), 0, 0), (decay(repitch(nz(imp('plate_heavy', v + 1)), 0.6), 0.5), 0.015, -2))
+    thud = decay(repitch(nz(imp('punch_heavy', v + 2)), 0.6), 0.4)
+    clatter = scatter(rng, [nz(imp('metal_light', i)) for i in range(5)] + [nz(imp('metal_medium', i)) for i in range(5)]
+                      + [nz(imp('tin_medium', i)) for i in range(3)] + [nz(imp('plate_light', i)) for i in range(3)],
+                      10, 0.08, 0.9, -9, (0.75, 1.3))
+    x = layer((groan, 0, -8), (crunch, 0.05, 0), (thud, 0.05, -3), *clatter, *crackle(rng, 0.06, 0.6, 25, 4, -22))
+    x = dsp.fit(room(x, 0.7, 0.12, seed=31 + v), n)
+    return drive(hpf(x, 45, 2), 0.35) * dsp.env(n, 0.001, 0.4, 0.8, 1.0)
 
 
 def pickup_scrap(v: int) -> np.ndarray:
@@ -578,7 +695,8 @@ def respawn(v: int) -> np.ndarray:
 ONESHOTS = {
     'blaster': (blaster, 3, -14), 'cannon': (cannon, 2, -11), 'hit_hull': (hit_hull, 3, -14),
     'hit_shield': (hit_shield, 2, -15), 'hit_rock': (hit_rock, 2, -18), 'explode_small': (explode_small, 2, -10),
-    'explode_big': (explode_big, 1, -8), 'rock_break': (rock_break, 2, -12), 'pickup_scrap': (pickup_scrap, 2, -18),
+    'explode_big': (explode_big, 1, -8), 'rock_break': (rock_break, 2, -12),
+    'wreck_break': (wreck_break, 2, -12), 'pickup_scrap': (pickup_scrap, 2, -18),
     'pickup_ore': (pickup_ore, 2, -18), 'pickup_crystal': (pickup_crystal, 1, -18), 'credits': (credits, 2, -17),
     'build_place': (build_place, 2, -15), 'build_remove': (build_remove, 1, -16), 'repair': (repair, 1, -16),
     'jettison': (jettison, 2, -14),

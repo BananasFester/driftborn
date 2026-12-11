@@ -1,10 +1,11 @@
 import { CELL } from '../game/constants';
-import type { Rock } from '../game/entities';
+import { PROFILE_N, type PieceRef, type Rock, type Scar } from '../game/entities';
 import type { ModuleCell } from '../game/ship';
 import type { ModuleType } from '../game/types';
 import { ART_SCALE, coarse, freeCanvas } from '../core/platform';
 import { drawGlow } from './glow';
 import { fbm, hex, makeCanvas, mix, prng, ramp, ridged, vnoise, type RGB } from './noise';
+import { claimSlot } from './pieces';
 import { freeShipSprite, shipSpriteOnce } from './shipArt';
 
 /** Rock sprite pixels per world unit (lower on phones, see core/platform). */
@@ -48,6 +49,8 @@ function rockSprite(rock: Rock, force = false): RockSprite | null {
   if (budget <= 0 && !force) return null;
   budget--;
   const s = rock.kind === 'wreck' ? wreckSprite(rock) : stoneSprite(rock);
+  // Cuts made before this sprite existed (it was evicted from the cache, or never drawn).
+  for (const sc of rock.scars) applyScar(s, rock, sc);
   cache.set(rock.id, s);
   if (cache.size > CACHE_MAX) {
     const oldest = cache.keys().next().value as number;
@@ -430,6 +433,289 @@ function wreckSprite(rock: Rock): RockSprite {
   return { cv, glow: gc, size };
 }
 
+// ------------------------------------------------------------------------------------------------ mining cuts
+
+/** The light direction across the sprite, for shading cuts the same way as the rock. */
+const LIGHT2 = (() => {
+  const l = Math.hypot(L[0], L[1]);
+  return [L[0] / l, L[1] / l];
+})();
+
+/** Seconds a fresh cut glows as it cools. */
+const SCAR_GLOW = 1.3;
+
+/** The outermost solid pixel at PROFILE_N angles, in sprite-space world units: where a mining laser meets the rock. */
+function surfaceProfile(s: RockSprite): Float32Array {
+  const S = s.cv.width;
+  const px = S / s.size;
+  const data = s.cv.getContext('2d')!.getImageData(0, 0, S, S).data;
+  const out = new Float32Array(PROFILE_N);
+  const c = S / 2;
+  for (let i = 0; i < PROFILE_N; i++) {
+    const a = ((i + 0.5) / PROFILE_N) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    let solid = 0;
+    for (let r = Math.floor(c) - 1; r > 0; r--) {
+      const x = Math.round(c + ca * r);
+      const y = Math.round(c + sa * r);
+      // Two solid pixels in a row, so a lone antenna or girder tip doesn't count as the surface.
+      if (data[(y * S + x) * 4 + 3] > 140) {
+        if (++solid >= 2) {
+          out[i] = (r + 1) / px;
+          break;
+        }
+      } else solid = 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * The rock's surface profile, worked out from its sprite the first time a mining laser needs it (a pixel
+ * read-back, so only rocks that get mined pay for it). Null until the sprite exists.
+ */
+export function rockProfile(rock: Rock): Float32Array | null {
+  if (rock.profile) return rock.profile;
+  const s = cache.get(rock.id);
+  if (!s) return null;
+  rock.profile = surfaceProfile(s);
+  rock.profile0 = rock.profile.slice();
+  return rock.profile;
+}
+
+/**
+ * A cut's outline, identical every time for the same scar: in stone a lumpy rounded scoop (rock chips off in
+ * curved flakes), in metal a jagged tear.
+ */
+function scarPath(g: CanvasRenderingContext2D, sc: Scar, metal: boolean, grow = 1): void {
+  const rnd = prng(sc.seed);
+  const n = metal ? 7 + Math.floor(rnd() * 3) : 7 + Math.floor(rnd() * 3);
+  const a0 = rnd() * Math.PI * 2;
+  const pts: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = a0 + (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.4;
+    const rr = sc.r * grow * (metal ? 0.6 + rnd() * 0.55 : 0.72 + rnd() * 0.36);
+    pts.push([sc.x + Math.cos(a) * rr, sc.y + Math.sin(a) * rr]);
+  }
+  g.beginPath();
+  if (metal) {
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  } else {
+    // Curves through the midpoints between the points: smooth, but still irregular.
+    const mid = (i: number): [number, number] => {
+      const [ax, ay] = pts[i % n];
+      const [bx, by] = pts[(i + 1) % n];
+      return [(ax + bx) / 2, (ay + by) / 2];
+    };
+    const [sx, sy] = mid(n - 1);
+    g.moveTo(sx, sy);
+    for (let i = 0; i < n; i++) {
+      const [mx, my] = mid(i);
+      g.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+    }
+  }
+  g.closePath();
+}
+
+/**
+ * Cut a scar out of a sprite: the hole (from the glow layer too), a bevel lit from the upper left like the rest
+ * of the rock, a scorched edge, and in stone a few glints of freshly exposed ore or crystal; in metal a bright
+ * torn lip and sometimes a cut frame member sticking into the hole.
+ */
+function applyScar(s: RockSprite, rock: Rock, sc: Scar): void {
+  const metal = rock.kind === 'wreck';
+  const k = s.cv.width / s.size;
+  const c = s.cv.width / 2;
+  for (const cv of s.glow ? [s.cv, s.glow] : [s.cv]) {
+    const g = cv.getContext('2d')!;
+    g.save();
+    g.setTransform(k, 0, 0, k, c, c);
+    g.globalCompositeOperation = 'destination-out';
+    scarPath(g, sc, metal);
+    g.fill();
+    g.restore();
+  }
+  const g = s.cv.getContext('2d')!;
+  g.save();
+  g.setTransform(k, 0, 0, k, c, c);
+  g.globalCompositeOperation = 'source-atop';
+  // The rim sloping down into the hole: the side away from the light catches it, the near side is in shadow.
+  const R = sc.r * 1.45;
+  const lg = g.createLinearGradient(sc.x + LIGHT2[0] * R, sc.y + LIGHT2[1] * R, sc.x - LIGHT2[0] * R, sc.y - LIGHT2[1] * R);
+  lg.addColorStop(0, metal ? 'rgba(6,5,4,0.85)' : 'rgba(12,8,6,0.7)');
+  lg.addColorStop(0.5, 'rgba(0,0,0,0.15)');
+  lg.addColorStop(1, metal ? 'rgba(210,200,190,0.3)' : 'rgba(255,226,190,0.32)');
+  g.fillStyle = lg;
+  scarPath(g, sc, metal, 1.45);
+  g.fill();
+  g.strokeStyle = metal ? 'rgba(10,6,3,0.8)' : 'rgba(25,14,8,0.6)';
+  g.lineWidth = sc.r * 0.28;
+  scarPath(g, sc, metal);
+  g.stroke();
+  const rnd = prng(sc.seed ^ 0x5bd1e995);
+  if (!metal) {
+    g.fillStyle = rock.kind === 'crystal' ? 'rgba(140,240,255,0.85)' : 'rgba(240,160,70,0.85)';
+    for (let i = 0, n = 2 + Math.floor(rnd() * 3); i < n; i++) {
+      const a = rnd() * Math.PI * 2;
+      const d = sc.r * (1.05 + rnd() * 0.3);
+      g.beginPath();
+      g.arc(sc.x + Math.cos(a) * d, sc.y + Math.sin(a) * d, 0.35 + rnd() * 0.45, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else {
+    g.strokeStyle = 'rgba(190,195,205,0.35)';
+    g.lineWidth = 0.4;
+    scarPath(g, sc, metal, 1.08);
+    g.stroke();
+    if (rnd() < 0.45) {
+      g.globalCompositeOperation = 'source-over';
+      const a = rnd() * Math.PI * 2;
+      const x = sc.x + Math.cos(a) * sc.r * 0.95;
+      const y = sc.y + Math.sin(a) * sc.r * 0.95;
+      const b = a + Math.PI + (rnd() - 0.5) * 0.9;
+      const l = sc.r * (0.4 + rnd() * 0.4);
+      g.lineCap = 'round';
+      g.strokeStyle = '#2a2d33';
+      g.lineWidth = 1.1;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(b) * l, y + Math.sin(b) * l);
+      g.stroke();
+      g.strokeStyle = 'rgba(170,175,185,0.45)';
+      g.lineWidth = 0.35;
+      g.stroke();
+    }
+  }
+  g.restore();
+}
+
+/** Copy the inside of a cut (what's about to be removed) into a pool canvas, at the rock's current size. */
+function cutPiece(s: RockSprite, sc: Scar, metal: boolean, scale: number): PieceRef {
+  const k = s.cv.width / s.size;
+  const half = sc.r * 1.2;
+  const { index, g, gen, px } = claimSlot();
+  const fit = Math.min(1, px / (half * 2 * k));
+  const pp = Math.min(px, Math.ceil(half * 2 * k * fit));
+  g.setTransform(k * fit, 0, 0, k * fit, pp / 2 - sc.x * k * fit, pp / 2 - sc.y * k * fit);
+  g.fillStyle = '#fff';
+  scarPath(g, sc, metal);
+  g.fill();
+  g.globalCompositeOperation = 'source-in';
+  g.drawImage(s.cv, -s.size / 2, -s.size / 2, s.size, s.size);
+  g.globalCompositeOperation = 'source-over';
+  return { slot: index, gen, pw: pp, ph: pp, w: half * 2 * scale, h: half * 2 * scale };
+}
+
+/**
+ * A mining cut. If the rock's sprite exists, the material inside the cut is copied out for a flying piece
+ * (returned) and the hole is cut. Otherwise the scar is cut when the sprite is made.
+ */
+export function carveRock(rock: Rock, sc: Scar): PieceRef | null {
+  const s = cache.get(rock.id);
+  if (!s) return null;
+  const piece = cutPiece(s, sc, rock.kind === 'wreck', rock.radius / rock.baseRadius);
+  applyScar(s, rock, sc);
+  return piece;
+}
+
+/**
+ * A mined-out rock breaking up: what's left of its sprite, split along jagged lines running out from near the
+ * middle into `count` wedges, each copied into a pool canvas. Returns each piece with its centre (sprite space)
+ * and outward angle. The rock's own sprite is released.
+ */
+export function crumbleRock(rock: Rock, count: number): { piece: PieceRef; x: number; y: number; a: number }[] {
+  const s = cache.get(rock.id);
+  if (!s) return [];
+  const metal = rock.kind === 'wreck';
+  const scale = rock.radius / rock.baseRadius;
+  const k = s.cv.width / s.size;
+  const rnd = prng(rock.id * 92821 + rock.scars.length);
+  const R = (rock.profile ? Math.max(...rock.profile) : rock.baseRadius * 1.3) * 1.05;
+  const cx = (rnd() - 0.5) * R * 0.25;
+  const cy = (rnd() - 0.5) * R * 0.25;
+  const a0 = rnd() * Math.PI * 2;
+  const angles: number[] = [];
+  const lines: [number, number][][] = [];
+  for (let i = 0; i < count; i++) {
+    const a = a0 + (i / count) * Math.PI * 2 + (rnd() - 0.5) * (Math.PI / count) * 0.8;
+    angles.push(a);
+    const pts: [number, number][] = [];
+    for (let j = 0; j <= 5; j++) {
+      const d = (j / 5) * R * 1.1;
+      const aa = a + (j > 0 && j < 5 ? (rnd() - 0.5) * 0.5 : 0);
+      pts.push([cx + Math.cos(aa) * d, cy + Math.sin(aa) * d]);
+    }
+    lines.push(pts);
+  }
+  const half = s.size / 2;
+  const out: { piece: PieceRef; x: number; y: number; a: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const A = lines[i];
+    const B = lines[(i + 1) % count];
+    const aA = angles[i];
+    const aB = angles[(i + 1) % count] + (i + 1 === count ? Math.PI * 2 : 0);
+    const poly: [number, number][] = [...A];
+    for (let j = 1; j < 6; j++) {
+      const a = aA + (aB - aA) * (j / 6);
+      poly.push([cx + Math.cos(a) * R * 1.12, cy + Math.sin(a) * R * 1.12]);
+    }
+    for (let j = B.length - 1; j >= 0; j--) poly.push(B[j]);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of poly) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    x0 = Math.max(x0, -half);
+    y0 = Math.max(y0, -half);
+    x1 = Math.min(x1, half);
+    y1 = Math.min(y1, half);
+    const w = x1 - x0;
+    const h = y1 - y0;
+    if (w <= 0 || h <= 0) continue;
+    const { index, g, gen, px } = claimSlot();
+    const fit = Math.min(1, px / (Math.max(w, h) * k));
+    const pw = Math.min(px, Math.ceil(w * k * fit));
+    const ph = Math.min(px, Math.ceil(h * k * fit));
+    g.setTransform(k * fit, 0, 0, k * fit, -x0 * k * fit, -y0 * k * fit);
+    const trace = (pts: [number, number][], close: boolean) => {
+      g.beginPath();
+      pts.forEach(([x, y], j) => (j ? g.lineTo(x, y) : g.moveTo(x, y)));
+      if (close) g.closePath();
+    };
+    g.fillStyle = '#fff';
+    trace(poly, true);
+    g.fill();
+    g.globalCompositeOperation = 'source-in';
+    g.drawImage(s.cv, -half, -half, s.size, s.size);
+    // The fresh break faces: a dark edge along both split lines.
+    g.globalCompositeOperation = 'source-atop';
+    g.strokeStyle = metal ? 'rgba(8,6,4,0.75)' : 'rgba(20,14,10,0.6)';
+    g.lineWidth = 1.4;
+    trace(A, false);
+    g.stroke();
+    trace(B, false);
+    g.stroke();
+    g.globalCompositeOperation = 'source-over';
+    out.push({ piece: { slot: index, gen, pw, ph, w: w * scale, h: h * scale }, x: (x0 + x1) / 2, y: (y0 + y1) / 2, a: (aA + aB) / 2 });
+  }
+  forgetRock(rock.id);
+  return out;
+}
+
+/** Release a rock's sprite (it's gone for good). */
+export function forgetRock(id: number): void {
+  const s = cache.get(id);
+  if (!s) return;
+  freeCanvas(s.cv);
+  freeCanvas(s.glow);
+  cache.delete(id);
+}
+
+// ------------------------------------------------------------------------------------------------ drawing
+
 export function drawRockArt(ctx: CanvasRenderingContext2D, rock: Rock, time: number): void {
   const s = rockSprite(rock);
   if (!s) {
@@ -453,6 +739,21 @@ export function drawRockArt(ctx: CanvasRenderingContext2D, rock: Rock, time: num
     ctx.drawImage(s.cv, -size / 2, -size / 2, size, size);
   }
   ctx.globalAlpha = 1;
+  // Fresh cuts glow as they cool.
+  const n = rock.scars.length;
+  if (n && time - rock.scars[n - 1].t < SCAR_GLOW) {
+    const col = rock.kind === 'crystal' ? '#8ff4ff' : rock.kind === 'wreck' ? '#ffb36b' : '#ff8a3a';
+    for (let i = n - 1; i >= 0; i--) {
+      const sc = rock.scars[i];
+      const age = time - sc.t;
+      if (age > SCAR_GLOW) break;
+      const f = 1 - age / SCAR_GLOW;
+      // At the bottom of the cut (a scar's centre sits just outside the surface it cut into).
+      const d = Math.hypot(sc.x, sc.y) || 1;
+      const in_ = 1 - (sc.r * 0.7) / d;
+      drawGlow(ctx, col, sc.x * in_ * k, sc.y * in_ * k, sc.r * k * (1.0 + 0.5 * f), f * f * 0.9, 0.75);
+    }
+  }
   if (rock.blueprint) {
     const p = 0.5 + 0.5 * Math.sin(time * 3);
     drawGlow(ctx, '#d39bff', 0, 0, 18 + p * 10, 0.5 + p * 0.4, 0.6);

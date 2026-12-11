@@ -6,7 +6,8 @@ import { MODULES } from '../game/modules';
 import type { Particle, Pickup } from '../game/entities';
 import type { Ship } from '../game/ship';
 import { RESOURCE_INFO } from '../game/types';
-import { drawGlow, smokeSprite } from './glow';
+import { drawGlow, dustSprite, smokeSprite } from './glow';
+import { pieceCanvas } from './pieces';
 import { artFrame, drawRockArt, prefetchRocks } from './rockArt';
 import { drawShipArt } from './shipArt';
 import { drawMotes, drawSpace, drawVignette } from './spaceArt';
@@ -91,9 +92,9 @@ export function render(game: Game, dt: number): void {
   for (const r of game.rocks) if (onScreen(r.pos.x, r.pos.y, r.radius * 1.4)) drawRockArt(ctx, r, time);
   prefetchRocks(game.rocks, view.x0.x, view.x0.y, view.x1.x, view.x1.y, 500);
 
-  // Smoke and tumbling debris sit under the ships.
+  // Smoke, dust and tumbling debris sit under the ships.
   for (const pt of game.particles) {
-    if ((pt.kind === 'smoke' || pt.kind === 'debris') && onScreen(pt.pos.x, pt.pos.y, 40)) drawParticle(ctx, pt);
+    if (underShips(pt) && onScreen(pt.pos.x, pt.pos.y, 60)) drawParticle(ctx, pt);
   }
 
   for (const pk of game.pickups) if (onScreen(pk.pos.x, pk.pos.y, 20)) drawPickup(ctx, pk, time);
@@ -162,6 +163,11 @@ export function render(game: Game, dt: number): void {
     ctx.lineCap = 'butt';
     drawGlow(ctx, color, from.x, from.y, 12, 0.8, 0.7);
     drawGlow(ctx, color, to.x, to.y, 18 * jitter, 0.9, 0.7);
+    if (s.beam.hot) {
+      // Molten rock where it cuts.
+      drawGlow(ctx, '#ff8a3a', to.x, to.y, 9 + 6 * jitter, 0.85, 0.75);
+      drawGlow(ctx, '#fff2d0', to.x, to.y, 3.5 + 2 * jitter, 1, 0.9);
+    }
   }
   // Projectiles
   for (const p of game.projectiles) {
@@ -190,8 +196,14 @@ export function render(game: Game, dt: number): void {
   ctx.lineCap = 'butt';
   // Additive particles
   for (const pt of game.particles) {
-    if (pt.kind === 'smoke' || pt.kind === 'debris' || !onScreen(pt.pos.x, pt.pos.y, 60)) continue;
-    drawParticle(ctx, pt);
+    if (!onScreen(pt.pos.x, pt.pos.y, 60)) continue;
+    if (pt.kind === 'piece') {
+      // A freshly cut chip still glows from the laser.
+      const age = pt.maxLife - pt.life;
+      if (age < 0.6 && pt.piece) drawGlow(ctx, '#ff8a3a', pt.pos.x, pt.pos.y, Math.max(pt.piece.w, pt.piece.h) * 0.45, (1 - age / 0.6) * 0.5, 0.6);
+      continue;
+    }
+    if (!underShips(pt)) drawParticle(ctx, pt);
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
@@ -252,6 +264,11 @@ function drawShip(ctx: CanvasRenderingContext2D, game: Game, s: Ship): void {
   }
 }
 
+/** Particles drawn with normal blending beneath the ships (the rest are additive, on top). */
+function underShips(pt: Particle): boolean {
+  return pt.kind === 'smoke' || pt.kind === 'debris' || pt.kind === 'dust' || pt.kind === 'piece';
+}
+
 function drawParticle(ctx: CanvasRenderingContext2D, pt: Particle): void {
   const f = Math.max(0, pt.life / pt.maxLife);
   switch (pt.kind ?? 'spark') {
@@ -289,6 +306,40 @@ function drawParticle(ctx: CanvasRenderingContext2D, pt: Particle): void {
       const r = pt.size * (1.7 - 0.9 * f);
       ctx.globalAlpha = f * 0.75;
       ctx.drawImage(smokeSprite(), pt.pos.x - r, pt.pos.y - r, r * 2, r * 2);
+      break;
+    }
+    case 'dust': {
+      const r = pt.size * (1.9 - 1.0 * f);
+      ctx.globalAlpha = f * 0.6;
+      ctx.drawImage(dustSprite(pt.color), pt.pos.x - r, pt.pos.y - r, r * 2, r * 2);
+      break;
+    }
+    case 'piece': {
+      const ref = pt.piece;
+      const img = ref && pieceCanvas(ref);
+      if (!ref || !img) break;
+      ctx.globalAlpha = Math.min(1, f * 3);
+      ctx.save();
+      ctx.translate(pt.pos.x, pt.pos.y);
+      ctx.rotate(pt.rot ?? 0);
+      ctx.drawImage(img, 0, 0, ref.pw, ref.ph, -ref.w / 2, -ref.h / 2, ref.w, ref.h);
+      ctx.restore();
+      break;
+    }
+    case 'nugget': {
+      // Mined resource streaking into the hold.
+      ctx.globalAlpha = 1;
+      const a = Math.min(1, f * 5);
+      drawGlow(ctx, pt.color, pt.pos.x, pt.pos.y, pt.size * 3.4, a * 0.9, 0.8);
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = pt.size * 0.9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pt.pos.x - pt.vel.x * 0.025, pt.pos.y - pt.vel.y * 0.025);
+      ctx.lineTo(pt.pos.x, pt.pos.y);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
       break;
     }
     case 'debris': {

@@ -145,7 +145,8 @@ export class Ship {
   hitFlash = 0;
   lastAttacker: Ship | null = null;
   lastAttackedAt = -999;
-  beam: { from: Vec; to: Vec; color: string } | null = null;
+  /** A mining beam this frame. `hot`: it's touching rock (a molten spot where it cuts). */
+  beam: { from: Vec; to: Vec; color: string; hot?: boolean } | null = null;
   /** Where the turrets point (world space) and when that was last set. Render-only. */
   aim: Vec | null = null;
   aimAt = -99;
