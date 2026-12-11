@@ -1,73 +1,36 @@
-import { Rng } from '../core/rng';
-import { dist } from '../core/vec';
+import { dist, rotate, sub } from '../core/vec';
 import { SENSOR_RANGE, WORLD_RADIUS } from '../game/constants';
 import { FACTIONS } from '../game/factions';
 import type { Game } from '../game/game';
 import { MODULES } from '../game/modules';
+import type { Particle, Pickup } from '../game/entities';
+import type { Ship } from '../game/ship';
 import { RESOURCE_INFO } from '../game/types';
-import { drawModules, drawRock, drawStation } from './draw';
-
-const TILE = 2048;
-const starRng = new Rng(99);
-const STAR_LAYERS = [0.05, 0.15, 0.35].map((parallax, i) => ({
-  parallax,
-  size: 0.6 + i * 0.5,
-  alpha: 0.35 + i * 0.25,
-  stars: Array.from({ length: 220 - i * 50 }, () => ({ x: starRng.next() * TILE, y: starRng.next() * TILE, tw: starRng.next() * 6 })),
-}));
-const NEBULAE = [
-  { x: -3000, y: -2500, r: 2600, color: '80,40,140' },
-  { x: 3500, y: 2500, r: 2200, color: '140,40,50' },
-  { x: 500, y: 300, r: 1800, color: '30,90,130' },
-  { x: -4000, y: 3500, r: 1600, color: '40,110,90' },
-];
+import { drawGlow, smokeSprite } from './glow';
+import { drawRockArt } from './rockArt';
+import { drawShipArt } from './shipArt';
+import { drawMotes, drawSpace, drawVignette } from './spaceArt';
+import { drawStationArt } from './stationArt';
 
 let titleDrift = 0;
 
 function drawBackground(game: Game, dt: number): void {
   const { ctx, camera, dpr } = game;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#05070c';
-  ctx.fillRect(0, 0, camera.w, camera.h);
-
   if (!game.started) {
     titleDrift += dt * 40;
-    camera.pos.x = titleDrift;
-    camera.pos.y = titleDrift * 0.3;
+    camera.pos.x = titleDrift - 2600;
+    camera.pos.y = titleDrift * 0.3 - 1800;
   }
-
-  for (const n of NEBULAE) {
-    const sx = (n.x - camera.pos.x) * 0.3 + camera.w / 2;
-    const sy = (n.y - camera.pos.y) * 0.3 + camera.h / 2;
-    const r = n.r * 0.3;
-    if (sx + r < 0 || sx - r > camera.w || sy + r < 0 || sy - r > camera.h) continue;
-    const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, r);
-    g.addColorStop(0, `rgba(${n.color},0.22)`);
-    g.addColorStop(1, `rgba(${n.color},0)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
-  }
-
-  const t = performance.now() / 1000;
-  for (const layer of STAR_LAYERS) {
-    const ox = -camera.pos.x * layer.parallax;
-    const oy = -camera.pos.y * layer.parallax;
-    ctx.fillStyle = '#dfe8ff';
-    for (const s of layer.stars) {
-      let x = (((s.x + ox) % TILE) + TILE) % TILE;
-      let y = (((s.y + oy) % TILE) + TILE) % TILE;
-      ctx.globalAlpha = layer.alpha * (0.75 + 0.25 * Math.sin(t * 1.5 + s.tw));
-      for (let tx = x; tx < camera.w; tx += TILE) {
-        for (let ty = y; ty < camera.h; ty += TILE) ctx.fillRect(tx, ty, layer.size, layer.size);
-      }
-    }
-  }
-  ctx.globalAlpha = 1;
+  drawSpace(ctx, camera, performance.now() / 1000);
 }
 
 export function render(game: Game, dt: number): void {
   drawBackground(game, dt);
-  if (!game.started) return;
+  if (!game.started) {
+    drawVignette(game.ctx, game.camera.w, game.camera.h);
+    return;
+  }
   if (game.panel === 'build') {
     game.ui.build.render(game.ctx);
     return;
@@ -80,6 +43,7 @@ export function render(game: Game, dt: number): void {
     x > view.x0.x - pad && x < view.x1.x + pad && y > view.x0.y - pad && y < view.x1.y + pad;
 
   camera.apply(ctx, dpr);
+  ctx.imageSmoothingQuality = 'high';
 
   // Sector edge
   ctx.strokeStyle = 'rgba(255,77,94,0.25)';
@@ -96,7 +60,7 @@ export function render(game: Game, dt: number): void {
   for (const poi of game.pois) {
     if (!poi.known || !onScreen(poi.pos.x, poi.pos.y, poi.radius)) continue;
     ctx.strokeStyle = poi.color;
-    ctx.globalAlpha = 0.18;
+    ctx.globalAlpha = 0.14;
     ctx.lineWidth = 2;
     ctx.setLineDash([12, 16]);
     ctx.beginPath();
@@ -110,87 +74,47 @@ export function render(game: Game, dt: number): void {
   }
 
   for (const st of game.stations) {
-    if (!onScreen(st.pos.x, st.pos.y, st.radius + 200)) continue;
+    if (!onScreen(st.pos.x, st.pos.y, st.radius * 1.5 + 200)) continue;
     const color = FACTIONS[st.faction].color;
-    drawStation(ctx, st, color, time);
+    drawStationArt(ctx, st, color, time);
     ctx.fillStyle = color;
     ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(st.name, st.pos.x, st.pos.y + st.radius + 30);
+    ctx.fillText(st.name, st.pos.x, st.pos.y + st.radius * 1.5 + 18);
     ctx.font = '12px "Segoe UI", system-ui, sans-serif';
     ctx.globalAlpha = 0.7;
-    ctx.fillText(`${FACTIONS[st.faction].name} · ${game.rep.standing(st.faction)}`, st.pos.x, st.pos.y + st.radius + 47);
+    ctx.fillText(`${FACTIONS[st.faction].name} · ${game.rep.standing(st.faction)}`, st.pos.x, st.pos.y + st.radius * 1.5 + 35);
     ctx.globalAlpha = 1;
   }
 
-  for (const r of game.rocks) if (onScreen(r.pos.x, r.pos.y, r.radius)) drawRock(ctx, r);
+  for (const r of game.rocks) if (onScreen(r.pos.x, r.pos.y, r.radius * 1.4)) drawRockArt(ctx, r, time);
 
-  // Pickups
-  for (const pk of game.pickups) {
-    if (!onScreen(pk.pos.x, pk.pos.y, 20)) continue;
-    const blink = pk.life < 10 && Math.sin(pk.life * 12) < 0;
-    if (blink) continue;
-    ctx.save();
-    ctx.translate(pk.pos.x, pk.pos.y);
-    ctx.rotate(time * 2 + pk.pos.x);
-    if (pk.kind === 'blueprint') {
-      ctx.fillStyle = '#d39bff';
-      ctx.shadowColor = '#d39bff';
-      ctx.shadowBlur = 14;
-      ctx.fillRect(-6, -6, 12, 12);
-    } else {
-      const c = RESOURCE_INFO[pk.kind].color;
-      ctx.fillStyle = c;
-      ctx.shadowColor = c;
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      ctx.moveTo(4, 0);
-      ctx.lineTo(0, -4);
-      ctx.lineTo(-4, 0);
-      ctx.lineTo(0, 4);
-      ctx.fill();
-    }
-    ctx.restore();
+  // Smoke and tumbling debris sit under the ships.
+  for (const pt of game.particles) {
+    if ((pt.kind === 'smoke' || pt.kind === 'debris') && onScreen(pt.pos.x, pt.pos.y, 40)) drawParticle(ctx, pt);
   }
+
+  for (const pk of game.pickups) if (onScreen(pk.pos.x, pk.pos.y, 20)) drawPickup(ctx, pk, time);
 
   // Ships
   for (const s of game.ships) {
-    if (s.dead || !onScreen(s.pos.x, s.pos.y, s.stats.radius + 40)) continue;
+    if (s.dead || !onScreen(s.pos.x, s.pos.y, s.stats.radius + 60)) continue;
+    drawShip(ctx, game, s);
+  }
+  for (const s of game.ships) {
+    if (s.dead || s.isPlayer || dist(s.pos, player.pos) > 900 || !onScreen(s.pos.x, s.pos.y, s.stats.radius + 60)) continue;
     const color = FACTIONS[s.faction].color;
-    ctx.save();
-    ctx.translate(s.pos.x, s.pos.y);
-    ctx.rotate(s.angle);
-    drawModules(ctx, s.modules, color, {
-      flash: s.hitFlash > 0.05,
-      thrust: Math.max(0, s.control.thrust),
-      time,
-      tint: s.faction === 'rust' ? 'rgba(140,170,40,0.35)' : null,
-    });
-    ctx.restore();
-
-    if (s.stats.maxShield > 0 && s.shield > 1) {
-      ctx.strokeStyle = '#8fd8ff';
-      ctx.globalAlpha = 0.1 + 0.5 * Math.min(1, s.hitFlash * 10) * (s.shield / s.stats.maxShield);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(s.pos.x, s.pos.y, s.stats.radius + 6, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    if (!s.isPlayer && dist(s.pos, player.pos) < 900) {
-      const w = 40;
-      const y = s.pos.y - s.stats.radius - 16;
-      ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+    const w = 44;
+    const y = s.pos.y - s.stats.radius - 18;
+    ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.85;
+    ctx.fillText(s.name, s.pos.x, y - 6);
+    ctx.globalAlpha = 1;
+    if (s.hull < s.stats.maxHull) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(s.pos.x - w / 2 - 1, y - 1, w + 2, 6);
       ctx.fillStyle = color;
-      ctx.globalAlpha = 0.85;
-      ctx.fillText(s.name, s.pos.x, y - 6);
-      ctx.globalAlpha = 1;
-      if (s.hull < s.stats.maxHull) {
-        ctx.fillStyle = 'rgba(0,0,0,0.6)';
-        ctx.fillRect(s.pos.x - w / 2, y, w, 4);
-        ctx.fillStyle = color;
-        ctx.fillRect(s.pos.x - w / 2, y, (w * s.hull) / s.stats.maxHull, 4);
-      }
+      ctx.fillRect(s.pos.x - w / 2, y, (w * s.hull) / s.stats.maxHull, 4);
     }
   }
 
@@ -199,37 +123,51 @@ export function render(game: Game, dt: number): void {
   for (const s of game.ships) {
     if (!s.beam) continue;
     const { from, to, color } = s.beam;
-    ctx.strokeStyle = color;
-    ctx.globalAlpha = 0.25;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
-    ctx.stroke();
-    ctx.globalAlpha = 0.9;
-    ctx.lineWidth = 1.5 + Math.random();
-    ctx.stroke();
+    const jitter = 0.8 + Math.random() * 0.4;
+    ctx.lineCap = 'round';
+    for (const [lw, a, c] of [[10 * jitter, 0.12, color], [4.5, 0.4, color], [1.6, 0.95, '#ffffff']] as [number, number, string][]) {
+      ctx.strokeStyle = c;
+      ctx.globalAlpha = a;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
+    ctx.lineCap = 'butt';
+    drawGlow(ctx, color, from.x, from.y, 12, 0.8, 0.7);
+    drawGlow(ctx, color, to.x, to.y, 18 * jitter, 0.9, 0.7);
   }
   // Projectiles
   for (const p of game.projectiles) {
-    if (!onScreen(p.pos.x, p.pos.y, 30)) continue;
-    ctx.strokeStyle = p.color;
-    ctx.lineWidth = p.size;
+    if (!onScreen(p.pos.x, p.pos.y, 40)) continue;
+    const tail = 0.035;
+    const tx = p.pos.x - p.vel.x * tail;
+    const ty = p.pos.y - p.vel.y * tail;
+    const lg = ctx.createLinearGradient(tx, ty, p.pos.x, p.pos.y);
+    lg.addColorStop(0, 'rgba(0,0,0,0)');
+    lg.addColorStop(1, p.color);
+    ctx.strokeStyle = lg;
     ctx.lineCap = 'round';
+    ctx.lineWidth = p.size * 1.6;
     ctx.beginPath();
-    ctx.moveTo(p.pos.x - p.vel.x * 0.02, p.pos.y - p.vel.y * 0.02);
+    ctx.moveTo(tx, ty);
     ctx.lineTo(p.pos.x, p.pos.y);
     ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = p.size * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(p.pos.x - p.vel.x * tail * 0.4, p.pos.y - p.vel.y * tail * 0.4);
+    ctx.lineTo(p.pos.x, p.pos.y);
+    ctx.stroke();
+    drawGlow(ctx, p.color, p.pos.x, p.pos.y, p.size * 4.5, 0.9, 0.6);
   }
   ctx.lineCap = 'butt';
-  // Particles
+  // Additive particles
   for (const pt of game.particles) {
-    if (!onScreen(pt.pos.x, pt.pos.y, 10)) continue;
-    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-    ctx.fillStyle = pt.color;
-    const s = pt.size * (0.5 + 0.5 * (pt.life / pt.maxLife));
-    ctx.fillRect(pt.pos.x - s / 2, pt.pos.y - s / 2, s, s);
+    if (pt.kind === 'smoke' || pt.kind === 'debris' || !onScreen(pt.pos.x, pt.pos.y, 60)) continue;
+    drawParticle(ctx, pt);
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
@@ -238,12 +176,209 @@ export function render(game: Game, dt: number): void {
   ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
   for (const t of game.texts) {
     ctx.globalAlpha = Math.min(1, t.life / (t.maxLife * 0.5));
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillText(t.text, t.pos.x + 1, t.pos.y + 1);
     ctx.fillStyle = t.color;
     ctx.fillText(t.text, t.pos.x, t.pos.y);
   }
   ctx.globalAlpha = 1;
 
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawMotes(ctx, camera);
+  drawVignette(ctx, camera.w, camera.h);
   drawScreenOverlay(game);
+}
+
+function drawShip(ctx: CanvasRenderingContext2D, game: Game, s: Ship): void {
+  ctx.save();
+  ctx.translate(s.pos.x, s.pos.y);
+  ctx.rotate(s.angle);
+  const aim = s.aim && game.time - s.aimAt < 1.5 ? rotate(sub(s.aim, s.pos), -s.angle) : null;
+  drawShipArt(ctx, s.modules, s.faction, {
+    time: game.time,
+    thrust: Math.max(0, s.control.thrust),
+    aim,
+    modules: s.modules,
+    flash: s.hitFlash,
+    damage: 1 - s.hull / Math.max(1, s.stats.maxHull),
+  });
+  ctx.restore();
+
+  // Shield bubble flares when hit.
+  if (s.stats.maxShield > 0 && s.shield > 1) {
+    const k = s.shield / s.stats.maxShield;
+    const hit = Math.min(1, s.hitFlash * 10);
+    const r = s.stats.radius + 8;
+    const prev = ctx.globalCompositeOperation;
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(s.pos.x, s.pos.y, r * 0.6, s.pos.x, s.pos.y, r);
+    g.addColorStop(0, 'rgba(143,216,255,0)');
+    g.addColorStop(0.85, `rgba(143,216,255,${(0.05 + hit * 0.35) * k})`);
+    g.addColorStop(1, 'rgba(143,216,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(s.pos.x, s.pos.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(190,235,255,${(0.08 + hit * 0.5) * k})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(s.pos.x, s.pos.y, r * 0.93, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalCompositeOperation = prev;
+  }
+}
+
+function drawParticle(ctx: CanvasRenderingContext2D, pt: Particle): void {
+  const f = Math.max(0, pt.life / pt.maxLife);
+  switch (pt.kind ?? 'spark') {
+    case 'spark': {
+      ctx.globalAlpha = f;
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = pt.size * 0.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pt.pos.x - pt.vel.x * 0.03, pt.pos.y - pt.vel.y * 0.03);
+      ctx.lineTo(pt.pos.x, pt.pos.y);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      break;
+    }
+    case 'flash':
+      ctx.globalAlpha = 1;
+      drawGlow(ctx, pt.color, pt.pos.x, pt.pos.y, pt.size * (0.7 + 0.5 * (1 - f)), f, 0.6);
+      break;
+    case 'ring': {
+      const r = pt.size * (1 - f * f) + 2;
+      ctx.globalAlpha = f * 0.7;
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = 1 + f * 4;
+      ctx.beginPath();
+      ctx.arc(pt.pos.x, pt.pos.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'ember':
+      ctx.globalAlpha = 1;
+      drawGlow(ctx, pt.color, pt.pos.x, pt.pos.y, pt.size * 3, f * (0.6 + 0.4 * Math.sin(pt.life * 30)), 0.8);
+      break;
+    case 'smoke': {
+      const r = pt.size * (1.7 - 0.9 * f);
+      ctx.globalAlpha = f * 0.75;
+      ctx.drawImage(smokeSprite(), pt.pos.x - r, pt.pos.y - r, r * 2, r * 2);
+      break;
+    }
+    case 'debris': {
+      ctx.globalAlpha = Math.min(1, f * 3);
+      ctx.save();
+      ctx.translate(pt.pos.x, pt.pos.y);
+      ctx.rotate(pt.rot ?? 0);
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(-pt.size, -pt.size * 0.6, pt.size * 2, pt.size * 1.2);
+      ctx.fillStyle = 'rgba(255,255,255,0.25)';
+      ctx.fillRect(-pt.size, -pt.size * 0.6, pt.size * 2, pt.size * 0.3);
+      if (f > 0.5) {
+        ctx.fillStyle = `rgba(255,140,60,${(f - 0.5) * 1.6})`;
+        ctx.fillRect(pt.size * 0.6, -pt.size * 0.6, pt.size * 0.4, pt.size * 1.2);
+      }
+      ctx.restore();
+      break;
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup, time: number): void {
+  const blink = pk.life < 10 && Math.sin(pk.life * 12) < 0;
+  if (blink) return;
+  const color = pk.kind === 'blueprint' ? '#d39bff' : RESOURCE_INFO[pk.kind].color;
+  const bob = Math.sin(time * 3 + pk.pos.x) * 0.15 + 1;
+  const prev = ctx.globalCompositeOperation;
+  ctx.globalCompositeOperation = 'lighter';
+  drawGlow(ctx, color, pk.pos.x, pk.pos.y, (pk.kind === 'blueprint' ? 22 : 12) * bob, 0.55, 0.3);
+  ctx.globalCompositeOperation = prev;
+  ctx.save();
+  ctx.translate(pk.pos.x, pk.pos.y);
+  ctx.rotate(time * 1.5 + pk.pos.x * 0.01);
+  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+  switch (pk.kind) {
+    case 'blueprint': {
+      ctx.fillStyle = 'rgba(60,20,90,0.85)';
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.strokeStyle = '#e8c8ff';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(-6, -6, 12, 12);
+      ctx.globalAlpha = 0.7;
+      for (let i = -3; i <= 3; i += 3) {
+        ctx.beginPath();
+        ctx.moveTo(-4.5, i);
+        ctx.lineTo(4.5, i);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case 'scrap':
+      ctx.fillStyle = '#8a929c';
+      ctx.beginPath();
+      ctx.moveTo(-4, -2);
+      ctx.lineTo(1, -4);
+      ctx.lineTo(4.5, 0);
+      ctx.lineTo(2, 3.5);
+      ctx.lineTo(-3.5, 2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillRect(-2.5, -2, 4, 0.8);
+      break;
+    case 'ore':
+      ctx.fillStyle = '#c98236';
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(-1, -4);
+      ctx.lineTo(3.5, -2);
+      ctx.lineTo(3, 3);
+      ctx.lineTo(-1.5, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffd08a';
+      ctx.beginPath();
+      ctx.moveTo(-1, -4);
+      ctx.lineTo(3.5, -2);
+      ctx.lineTo(0.5, -0.5);
+      ctx.fill();
+      break;
+    case 'crystal':
+      ctx.fillStyle = '#3fc8e0';
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(3, 0);
+      ctx.lineTo(0, 6);
+      ctx.lineTo(-3, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e0ffff';
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(3, 0);
+      ctx.lineTo(0, 0);
+      ctx.fill();
+      break;
+    default:
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2, 0, Math.PI * 2);
+      ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawScreenOverlay(game: Game): void {

@@ -12,6 +12,8 @@ export interface ModuleCell {
 
 export interface PlacedModule extends ModuleCell {
   cooldown: number;
+  /** Render-only: current turret heading in ship-local radians. */
+  turret?: number;
 }
 
 export interface ShipStats {
@@ -144,6 +146,9 @@ export class Ship {
   lastAttacker: Ship | null = null;
   lastAttackedAt = -999;
   beam: { from: Vec; to: Vec; color: string } | null = null;
+  /** Where the turrets point (world space) and when that was last set. Render-only. */
+  aim: Vec | null = null;
+  aimAt = -99;
   /** Set by quests so a ship is never despawned or counted against population caps. */
   questTag: string | null = null;
 

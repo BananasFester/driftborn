@@ -1,5 +1,5 @@
 /** World units per ship-module grid cell. */
-export const CELL = 14;
+export const CELL = 20;
 /** Ships can be built out to +/- this many cells from the core. */
 export const GRID_LIMIT = 5;
 export const WORLD_RADIUS = 7000;

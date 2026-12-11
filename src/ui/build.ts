@@ -3,10 +3,10 @@ import type { Game } from '../game/game';
 import { MODULES, MODULE_ORDER } from '../game/modules';
 import { canAttach, computeStats, isConnected } from '../game/ship';
 import { ALL_RESOURCES, Cost, ModuleType, RESOURCE_INFO, Resource, costText } from '../game/types';
-import { drawModules } from '../render/draw';
+import { drawShipArt } from '../render/shipArt';
 import { esc } from './html';
 
-const SCALE = 3;
+const SCALE = 2.4;
 const SIDEBAR = 340;
 
 /** Construction mode: a paused, top-down blueprint view of the player's ship. */
@@ -143,7 +143,7 @@ export class BuildUI {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(SCALE, SCALE);
-    drawModules(ctx, g.player.modules, '#5ee0ff', { time: performance.now() / 1000 });
+    drawShipArt(ctx, g.player.modules, 'player', { time: performance.now() / 1000, modules: g.player.modules, thrust: 0.3 });
     ctx.restore();
 
     if (this.hover) {
@@ -166,7 +166,7 @@ export class BuildUI {
           ctx.globalAlpha = 0.6;
           ctx.translate(cx, cy);
           ctx.scale(SCALE, SCALE);
-          drawModules(ctx, [{ x, y, type: this.selected }], '#9be37a');
+          drawShipArt(ctx, [{ x, y, type: this.selected }], 'player', { time: performance.now() / 1000 });
           ctx.restore();
         }
         ctx.strokeStyle = reason ? 'rgba(255,77,94,0.8)' : '#9be37a';

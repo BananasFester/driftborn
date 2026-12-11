@@ -4,7 +4,7 @@ import { MODULES, WeaponDef } from './modules';
 import type { Game } from './game';
 import type { Ship } from './ship';
 import type { FactionId } from './types';
-import { burst } from './fx';
+import { burst, flash } from './fx';
 
 export function spawnProjectile(
   game: Game,
@@ -30,6 +30,8 @@ export function spawnProjectile(
 
 /** Fire every ready weapon on the ship at a world point. Weapons are turrets: they aim independently. */
 export function fireWeapons(game: Game, ship: Ship, target: Vec): void {
+  ship.aim = target;
+  ship.aimAt = game.time;
   for (const m of ship.modules) {
     const def = MODULES[m.type].weapon;
     if (!def || m.cooldown > 0) continue;
@@ -39,6 +41,7 @@ export function fireWeapons(game: Game, ship: Ship, target: Vec): void {
     spawnProjectile(game, origin, a, def, ship.faction, ship, ship.vel);
     m.cooldown = def.cooldown * rng.range(0.9, 1.1);
     burst(game, add(origin, fromAngle(a, 6)), def.color, 2, 80, 0.12, 2, ship.vel);
+    flash(game, add(origin, fromAngle(a, m.type === 'cannon' ? 16 : 12)), def.color, def.size * 4 + 6, 0.08, ship.vel);
   }
 }
 
@@ -62,6 +65,7 @@ export function updateProjectiles(game: Game, dt: number): void {
       if (!s.hitTest(p.pos, p.size * 0.5)) continue;
       p.dead = true;
       burst(game, p.pos, p.color, 5, 120, 0.25, 2.5, s.vel);
+      flash(game, p.pos, p.color, p.size * 5 + 8, 0.15, s.vel);
       game.damageShip(s, p.damage, p.owner);
       break;
     }

@@ -6,13 +6,15 @@ import type { Game } from './game';
 
 export const START_POS: Vec = { x: -3200, y: 2400 };
 export const SECTOR_SEED = 1337;
+/** Rocks are drawn and collided at this multiple of their resource-sized radius. */
+const ROCK_SCALE = 1.3;
 
 function cluster(game: Game, r: Rng, center: Vec, count: number, kind: RockKind, spread: number): void {
   for (let i = 0; i < count; i++) {
     const pos = add(center, fromAngle(r.range(0, Math.PI * 2), Math.sqrt(r.next()) * spread));
     const radius = kind === 'crystal' ? r.range(18, 34) : r.range(22, 60);
     const amount = Math.round(radius * (kind === 'crystal' ? 0.6 : 1.2));
-    game.rocks.push(new Rock(kind, pos, radius, amount, r));
+    game.rocks.push(new Rock(kind, pos, radius * ROCK_SCALE, amount, r));
   }
 }
 
@@ -62,9 +64,9 @@ export function buildSector(game: Game, seed = SECTOR_SEED): void {
   for (let i = 0; i < 14; i++) {
     const pos = add(START_POS, fromAngle(r.range(0, Math.PI * 2), r.range(150, 850)));
     const radius = r.range(26, 48);
-    game.rocks.push(new Rock('wreck', pos, radius, Math.round(radius * 0.5), r));
+    game.rocks.push(new Rock('wreck', pos, radius * ROCK_SCALE, Math.round(radius * 0.5), r));
   }
-  const armorWreck = new Rock('wreck', add(START_POS, { x: -500, y: 420 }), 52, 30, r);
+  const armorWreck = new Rock('wreck', add(START_POS, { x: -500, y: 420 }), 52 * ROCK_SCALE, 30, r);
   armorWreck.blueprint = 'armor';
   game.rocks.push(armorWreck);
 
@@ -76,13 +78,16 @@ export function buildSector(game: Game, seed = SECTOR_SEED): void {
   cluster(game, r, { x: 600, y: 4200 }, 14, 'crystal', 500);
 
   // The Hollow: one enormous wreck and its debris.
-  const hollow = new Rock('wreck', { x: -4600, y: -4000 }, 150, 160, r);
+  const hollow = new Rock('wreck', { x: -4600, y: -4000 }, 150 * ROCK_SCALE, 160, r);
   hollow.blueprint = 'reactor';
   hollow.spin = 0.01;
+  hollow.infested = true;
   game.rocks.push(hollow);
   for (let i = 0; i < 8; i++) {
     const pos = add(hollow.pos, fromAngle(r.range(0, Math.PI * 2), r.range(260, 600)));
-    game.rocks.push(new Rock('wreck', pos, r.range(24, 44), 18, r));
+    const debris = new Rock('wreck', pos, r.range(24, 44) * ROCK_SCALE, 18, r);
+    debris.infested = true;
+    game.rocks.push(debris);
   }
 
   // Scattered field across the sector, keeping clear of stations.
@@ -91,6 +96,6 @@ export function buildSector(game: Game, seed = SECTOR_SEED): void {
     if (game.stations.some((s) => dist(s.pos, pos) < 450)) continue;
     const kind: RockKind = r.chance(0.15) ? 'crystal' : 'asteroid';
     const radius = r.range(20, 55);
-    game.rocks.push(new Rock(kind, pos, radius, Math.round(radius * (kind === 'crystal' ? 0.6 : 1.2)), r));
+    game.rocks.push(new Rock(kind, pos, radius * ROCK_SCALE, Math.round(radius * (kind === 'crystal' ? 0.6 : 1.2)), r));
   }
 }

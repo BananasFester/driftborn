@@ -32,6 +32,8 @@ export class Rock {
   maxAmount: number;
   amount: number;
   blueprint: ModuleType | null = null;
+  /** Render-only: wrecks overgrown by the Rust. */
+  infested = false;
   dead = false;
   hitFlash = 0;
 
@@ -91,6 +93,8 @@ export interface Pickup {
   dead: boolean;
 }
 
+export type ParticleKind = 'spark' | 'smoke' | 'flash' | 'ring' | 'debris' | 'ember';
+
 export interface Particle {
   pos: Vec;
   vel: Vec;
@@ -99,6 +103,10 @@ export interface Particle {
   color: string;
   size: number;
   drag: number;
+  /** Defaults to 'spark'. */
+  kind?: ParticleKind;
+  rot?: number;
+  spin?: number;
 }
 
 export interface FloatText {

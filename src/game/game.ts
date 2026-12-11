@@ -12,7 +12,7 @@ import { BUILD_SAFE_RADIUS, DOCK_RANGE, TRACTOR_RANGE, WORLD_RADIUS } from './co
 import type { FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
 import { EventBus } from './events';
 import { FACTIONS, Reputation } from './factions';
-import { burst, explosion, floatText } from './fx';
+import { burst, explosion, floatText, shipDamageFx } from './fx';
 import { dropLoot, spawnPickups } from './loot';
 import { MODULES, STARTING_UNLOCKS } from './modules';
 import { readSave, writeSave } from './save';
@@ -102,6 +102,11 @@ export class Game {
     buildSector(this);
   }
 
+  /** Frame roughly 1150 world units across, so wide screens get bigger ships, not more space. */
+  defaultZoom(): number {
+    return clamp(this.camera.w / 1150, 1.1, 2.0);
+  }
+
   newGame(): void {
     this.resetWorld();
     const t = TEMPLATES.player_start;
@@ -113,7 +118,7 @@ export class Game {
     this.cargo = { scrap: 10, ore: 0, crystal: 0, credits: 0 };
     this.unlocked = new Set(STARTING_UNLOCKS);
     this.camera.pos = { ...START_POS };
-    this.camera.zoom = 1.25;
+    this.camera.zoom = this.defaultZoom();
     this.started = true;
     this.ui.show('none');
     this.quests.start('m1_wake');
@@ -134,6 +139,7 @@ export class Game {
     this.lastStation = data.lastStation;
     for (const p of this.pois) if (data.knownPois.includes(p.id)) p.known = true;
     this.camera.pos = { ...data.pos };
+    this.camera.zoom = this.defaultZoom();
     this.started = true;
     this.ui.show('none');
     this.quests.load(data.quests);
@@ -187,7 +193,7 @@ export class Game {
         else if (i.wasPressed('KeyJ')) this.ui.show('journal');
         else if (i.wasPressed('KeyE')) this.tryDock();
         else if (i.wasPressed('Escape', 'KeyP')) this.ui.show('pause');
-        if (i.wheel) this.camera.zoom = clamp(this.camera.zoom * (1 - i.wheel * 0.1), 0.45, 1.6);
+        if (i.wheel) this.camera.zoom = clamp(this.camera.zoom * (1 - i.wheel * 0.1), 0.45, 3);
         break;
       case 'build':
         if (i.wasPressed('Escape', 'KeyB')) this.ui.build.exit();
@@ -235,7 +241,9 @@ export class Game {
       const d = Math.max(0, 1 - pt.drag * dt);
       pt.vel.x *= d;
       pt.vel.y *= d;
+      if (pt.spin) pt.rot = (pt.rot ?? 0) + pt.spin * dt;
     }
+    for (const s of this.ships) if (!s.dead) shipDamageFx(this, s, dt);
     for (const t of this.texts) {
       t.life -= dt;
       t.pos.y -= 28 * dt;
@@ -277,6 +285,8 @@ export class Game {
     p.control.thrust = (i.down('KeyW', 'ArrowUp') ? 1 : 0) - (i.down('KeyS', 'ArrowDown') ? 1 : 0);
     p.control.turn = (i.down('KeyD', 'ArrowRight') ? 1 : 0) - (i.down('KeyA', 'ArrowLeft') ? 1 : 0);
     const aim = this.camera.toWorld(i.mouse);
+    p.aim = aim;
+    p.aimAt = this.time;
     if (i.mouseDown[0]) {
       if (p.modules.some((m) => MODULES[m.type].weapon)) fireWeapons(this, p, aim);
       else this.warn('noweapon', 'No weapons fitted.', '#ff9a5e', 4);

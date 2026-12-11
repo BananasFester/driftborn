@@ -1,6 +1,12 @@
 import { Vec, fromAngle, add } from '../core/vec';
 import { rng } from '../core/rng';
+import type { ParticleKind } from './entities';
 import type { Game } from './game';
+import type { Ship } from './ship';
+
+function emit(game: Game, kind: ParticleKind, pos: Vec, vel: Vec, life: number, color: string, size: number, drag = 1.5, spin = 0): void {
+  game.particles.push({ pos: { ...pos }, vel, life, maxLife: life, color, size, drag, kind, rot: rng.range(0, Math.PI * 2), spin });
+}
 
 export function burst(
   game: Game,
@@ -14,17 +20,55 @@ export function burst(
 ): void {
   for (let i = 0; i < count; i++) {
     const v = add(fromAngle(rng.range(0, Math.PI * 2), rng.range(speed * 0.2, speed)), baseVel);
-    const l = rng.range(life * 0.5, life);
-    game.particles.push({ pos: { ...pos }, vel: v, life: l, maxLife: l, color, size: rng.range(size * 0.5, size), drag: 1.5 });
+    emit(game, 'spark', pos, v, rng.range(life * 0.5, life), color, rng.range(size * 0.5, size));
   }
 }
 
+/** Bright flash where a weapon fires or a round lands. */
+export function flash(game: Game, pos: Vec, color: string, size: number, life = 0.12, baseVel: Vec = { x: 0, y: 0 }): void {
+  emit(game, 'flash', pos, { ...baseVel }, life, color, size, 0);
+}
+
+export function smoke(game: Game, pos: Vec, size: number, life: number, baseVel: Vec = { x: 0, y: 0 }): void {
+  emit(game, 'smoke', pos, add(fromAngle(rng.range(0, Math.PI * 2), rng.range(5, 25)), baseVel), life * rng.range(0.7, 1.2), '#444', size * rng.range(0.7, 1.3), 0.8);
+}
+
 export function explosion(game: Game, pos: Vec, magnitude: number, baseVel: Vec = { x: 0, y: 0 }): void {
-  const n = Math.min(80, 12 + magnitude * 4);
-  burst(game, pos, '#fff4c2', n * 0.3, 60 + magnitude * 12, 0.4, 4, baseVel);
-  burst(game, pos, '#ffad4a', n * 0.5, 90 + magnitude * 16, 0.9, 5, baseVel);
-  burst(game, pos, '#ff5a3c', n * 0.4, 120 + magnitude * 10, 1.2, 3, baseVel);
-  burst(game, pos, '#5c6470', n * 0.3, 50 + magnitude * 8, 2.0, 3, baseVel);
+  const m = Math.max(1, magnitude);
+  const n = Math.min(60, 10 + m * 3);
+  flash(game, pos, '#fff2d0', 30 + m * 7, 0.25, baseVel);
+  flash(game, pos, '#ff9a3a', 45 + m * 9, 0.5, baseVel);
+  emit(game, 'ring', pos, { ...baseVel }, 0.45 + m * 0.03, '#ffd6a0', 30 + m * 10, 0);
+  // Fireball lobes.
+  for (let i = 0; i < Math.min(10, 3 + m); i++) {
+    const p = add(pos, fromAngle(rng.range(0, Math.PI * 2), rng.range(0, 6 + m * 2)));
+    flash(game, p, rng.pick(['#ffb04a', '#ff7a2a', '#ffd07a']), rng.range(14, 24) + m * 2, rng.range(0.35, 0.7), add(baseVel, fromAngle(rng.range(0, Math.PI * 2), rng.range(10, 40))));
+  }
+  for (let i = 0; i < n; i++) {
+    emit(game, 'spark', pos, add(fromAngle(rng.range(0, Math.PI * 2), rng.range(80, 240 + m * 12)), baseVel), rng.range(0.25, 0.8), rng.pick(['#fff4c2', '#ffc46b', '#ff8a3a']), rng.range(1.5, 3), 2.2);
+  }
+  for (let i = 0; i < Math.min(30, 4 + m * 2); i++) {
+    emit(game, 'debris', pos, add(fromAngle(rng.range(0, Math.PI * 2), rng.range(30, 130)), baseVel), rng.range(1.5, 3.5), rng.pick(['#4a4f58', '#5c626c', '#3a3e46', '#6d6256']), rng.range(1.5, 4), 0.4, rng.range(-8, 8));
+  }
+  for (let i = 0; i < Math.min(16, 3 + m); i++) {
+    emit(game, 'ember', pos, add(fromAngle(rng.range(0, Math.PI * 2), rng.range(20, 90)), baseVel), rng.range(1, 2.5), '#ff7a2a', rng.range(1, 2), 0.8);
+  }
+  for (let i = 0; i < Math.min(14, 3 + m); i++) smoke(game, add(pos, fromAngle(rng.range(0, Math.PI * 2), rng.range(0, 10))), 16 + m * 2, 2.2, { x: baseVel.x * 0.5, y: baseVel.y * 0.5 });
+}
+
+/** Burning ships trail smoke and spit sparks. */
+export function shipDamageFx(game: Game, ship: Ship, dt: number): void {
+  const frac = ship.hull / Math.max(1, ship.stats.maxHull);
+  if (frac > 0.5) return;
+  const severity = 1 - frac / 0.5;
+  if (!rng.chance(dt * (2 + severity * 8))) return;
+  const m = rng.pick(ship.modules);
+  if (!m) return;
+  const p = ship.moduleWorldPos(m);
+  smoke(game, p, 7 + severity * 6, 1.4, { x: ship.vel.x * 0.6, y: ship.vel.y * 0.6 });
+  if (rng.chance(0.35 + severity * 0.3)) {
+    for (let i = 0; i < 3; i++) emit(game, 'spark', p, add(fromAngle(rng.range(0, Math.PI * 2), rng.range(40, 120)), ship.vel), rng.range(0.15, 0.4), '#ffd28a', 1.5, 2);
+  }
 }
 
 export function floatText(game: Game, pos: Vec, text: string, color: string): void {
