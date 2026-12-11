@@ -1,4 +1,4 @@
-import { Vec, fromAngle, add } from '../core/vec';
+import { Vec, fromAngle, add, scale } from '../core/vec';
 import { rng } from '../core/rng';
 import type { ParticleKind } from './entities';
 import type { Game } from './game';
@@ -68,6 +68,20 @@ export function shipDamageFx(game: Game, ship: Ship, dt: number): void {
   smoke(game, p, 7 + severity * 6, 1.4, { x: ship.vel.x * 0.6, y: ship.vel.y * 0.6 });
   if (rng.chance(0.35 + severity * 0.3)) {
     for (let i = 0; i < 3; i++) emit(game, 'spark', p, add(fromAngle(rng.range(0, Math.PI * 2), rng.range(40, 120)), ship.vel), rng.range(0.15, 0.4), '#ffd28a', 1.5, 2);
+  }
+}
+
+/** Cargo vented out of the hold: escaping air, and bits of the load tumbling away along `dir`. */
+export function jettisonFx(game: Game, pos: Vec, color: string, amount: number, baseVel: Vec, dir: Vec): void {
+  for (let i = 0; i < Math.min(24, 5 + Math.ceil(amount / 2)); i++) {
+    const v = add(add(baseVel, scale(dir, rng.range(40, 120))), fromAngle(rng.range(0, Math.PI * 2), rng.range(5, 35)));
+    const c = rng.chance(0.65) ? color : rng.pick(['#4a4f58', '#5c626c', '#6d6256']);
+    emit(game, 'debris', pos, v, rng.range(2.5, 4.5), c, rng.range(1.5, 3.2), 0.35, rng.range(-6, 6));
+  }
+  for (let i = 0; i < 5; i++) smoke(game, add(pos, scale(dir, rng.range(0, 10))), 10, 1.2, add(baseVel, scale(dir, rng.range(30, 70))));
+  for (let i = 0; i < 8; i++) {
+    const v = add(baseVel, add(scale(dir, rng.range(60, 160)), fromAngle(rng.range(0, Math.PI * 2), rng.range(10, 40))));
+    emit(game, 'spark', pos, v, rng.range(0.2, 0.5), '#d8e6f0', rng.range(1, 2), 2);
   }
 }
 

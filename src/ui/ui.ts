@@ -1,4 +1,4 @@
-import { audio } from '../audio/audio';
+import { audio, VolumeKind } from '../audio/audio';
 import type { Game, Panel } from '../game/game';
 import { MODULES } from '../game/modules';
 import { hasSave } from '../game/save';
@@ -6,7 +6,19 @@ import { CargoResource, ModuleType, RESOURCE_INFO } from '../game/types';
 import { BuildUI } from './build';
 import { Dialogue } from './dialogue';
 import { Hud } from './hud';
-import { buyPrice, deadHtml, journalHtml, pauseHtml, repairCost, sellPrice, stationHtml, titleHtml } from './screens';
+import {
+  buyPrice,
+  cargoHtml,
+  deadHtml,
+  journalHtml,
+  nowPlayingText,
+  optionsHtml,
+  pauseHtml,
+  repairCost,
+  sellPrice,
+  stationHtml,
+  titleHtml,
+} from './screens';
 
 /** Owns the DOM overlay. Panels are plain HTML; buttons carry data-action attributes routed to `action()`. */
 export class UI {
@@ -16,6 +28,8 @@ export class UI {
   private game: Game;
   private overlay: HTMLElement;
   private confirmNew = false;
+  /** The panel Options was opened from, to go back to. */
+  private optionsFrom: Panel = 'title';
 
   constructor(game: Game) {
     this.game = game;
@@ -30,30 +44,32 @@ export class UI {
         this.action(el.dataset.action!, el.dataset.arg ?? '');
       }
     });
-    // Volume sliders (pause menu). The panel isn't re-rendered while one is dragged.
+    // Volume sliders (Options). The panel isn't re-rendered while one is dragged.
     this.overlay.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
-      const kind = el.dataset.volume;
-      if (kind === 'music' || kind === 'sfx') {
-        audio.setVolume(kind, el.valueAsNumber / 100);
-        if (kind === 'sfx') audio.sfx('click');
-        this.updateNowPlaying();
-      }
+      const kind = el.dataset.volume as VolumeKind | undefined;
+      if (kind !== 'master' && kind !== 'music' && kind !== 'sfx') return;
+      audio.setVolume(kind, el.valueAsNumber / 100);
+      // A tick at the new level, so the effects volume can be judged while dragging.
+      if (kind !== 'music') audio.sfx('click');
+      const out = this.overlay.querySelector<HTMLElement>(`[data-volume-value="${kind}"]`);
+      if (out) out.textContent = String(Math.round(el.valueAsNumber));
+      this.updateNowPlaying();
     });
   }
 
-  /** Refresh the pause menu's 'Now playing' line in place. */
+  /** Refresh the Options screen's 'Now playing' line in place. */
   private updateNowPlaying(): void {
     const el = this.overlay.querySelector<HTMLElement>('[data-now-playing]');
     if (!el) return;
-    const text = audio.nowPlaying() ?? (audio.volume.music > 0 ? 'Silence between pieces' : 'Music off');
+    const text = nowPlayingText();
     if (el.textContent !== text) el.textContent = text;
     const next = this.overlay.querySelector<HTMLButtonElement>('[data-action="next-track"]');
     if (next) next.disabled = !audio.canSkip();
   }
 
   show(panel: Panel): void {
-    if ((panel === 'pause' || panel === 'journal') && panel !== this.game.panel) audio.sfx('ui_open');
+    if (['pause', 'journal', 'cargo', 'options'].includes(panel) && panel !== this.game.panel) audio.sfx('ui_open');
     this.game.panel = panel;
     if (panel !== 'title') this.confirmNew = false;
     this.renderPanel();
@@ -69,6 +85,12 @@ export class UI {
         break;
       case 'pause':
         html = pauseHtml();
+        break;
+      case 'options':
+        html = optionsHtml();
+        break;
+      case 'cargo':
+        html = cargoHtml(g);
         break;
       case 'dead':
         html = deadHtml(g);
@@ -94,7 +116,7 @@ export class UI {
 
   update(): void {
     this.hud.update();
-    if (this.game.panel === 'pause' && ++this.npTimer % 20 === 0) this.updateNowPlaying();
+    if (this.game.panel === 'options' && ++this.npTimer % 20 === 0) this.updateNowPlaying();
     // Re-render the station/build panels if something they display changed behind their back (quest rewards etc).
     const g = this.game;
     if (g.started && (g.panel === 'station' || g.panel === 'build')) {
@@ -121,6 +143,25 @@ export class UI {
         g.continueGame();
         break;
       case 'resume':
+        this.show('none');
+        break;
+      case 'options':
+        this.openOptions();
+        break;
+      case 'options-back':
+        this.closeOptions();
+        break;
+      case 'options-reset':
+        audio.resetVolumes();
+        this.renderPanel();
+        break;
+      case 'jettison': {
+        const [res, amt] = arg.split(':') as [CargoResource, string];
+        g.jettison(res, amt === 'all' ? 'all' : Number(amt));
+        this.renderPanel();
+        break;
+      }
+      case 'close-cargo':
         this.show('none');
         break;
       case 'next-track':
@@ -165,6 +206,22 @@ export class UI {
         this.buy(arg as ModuleType);
         break;
     }
+  }
+
+  openOptions(): void {
+    if (this.game.panel !== 'options') this.optionsFrom = this.game.panel;
+    this.show('options');
+  }
+
+  closeOptions(): void {
+    this.show(this.optionsFrom);
+  }
+
+  /** The cargo hold, where cargo can be jettisoned. Only in flight: docked, the station buys it instead. */
+  openCargo(): void {
+    const g = this.game;
+    if (!g.started || g.panel !== 'none' || g.player.dead || g.dockedAt || this.dialogue.active || g.touch.blocking) return;
+    this.show('cargo');
   }
 
   private sell(arg: string): void {

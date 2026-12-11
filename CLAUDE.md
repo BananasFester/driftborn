@@ -72,6 +72,8 @@ src/
 - **Ship-local space:** +x is the bow. Module cells are `CELL` (20) world units apart. The core is at (0,0).
 - **Art is procedural and cached.** Ship sprites are keyed by layout + style (`shipSprite`), rocks by id, stations by id, so generation cost is paid once. A new module type needs an entry in `MODULE_ART` (shipArt.ts). Faction looks live in `PALETTES`. Light comes from the upper left everywhere; keep new art consistent with that.
 - **UI** panels are HTML strings with `data-action` buttons routed through `UI.action`. Panels pause the simulation (`game.paused`).
+  Settings belong in Options (`optionsHtml`, reachable from the title screen and the pause menu); the volumes persist
+  in `localStorage` (`driftborn.audio`, versioned).
 - **Every input path needs a touch equivalent.** PC uses keys and mouse (`core/input.ts` reads mouse pointer events only);
   touch goes through `ui/touch.ts`, and `Game.controlTouch` turns sticks into steering, aim assist and mining lock.
   Story text must not name keys directly: put a `{token}` in it and give the desktop and touch wording in `HINTS`
@@ -86,7 +88,9 @@ src/
   out off screen. A new sound needs a builder in `ONESHOTS` (`audio/render_sfx.py`), its name in the `Sfx` type and
   an entry in `SFX` in `src/audio/audio.ts` (level, minimum repeat gap, pitch spread, music ducking), then a rebuild.
   Sounds are made from recordings (foley and the soundfont's recorded effects) or the soundfont orchestra, never
-  oscillators.
+  oscillators. Keep them dark and gritty: no bells, celesta, harp, chimes or major-key fanfares (stings sit on open
+  fifths). The soundfont's effect samples render about 20 dB below Kenney's foley, so pass sources through `nz()`
+  before layering or they vanish; check every new effect in `.audio/build/sfx/waveforms.png`.
 - **Music** follows `Game.audioFrame()`: a mood (title, explore, docked, hollow) picks the piece, and hostiles
   within 1000 units bring in the looping combat piece over it. Pieces are written by hand in `audio/songs.py`
   (`NOTE:beats` melodies, chord charts, a per-section dynamics map); `render_music.py` checks every bar's length and

@@ -31,6 +31,7 @@ All characters, factions, story and art are original.
 - **Build** (B): place modules on a grid attached to your core. Costs resources. Removing refunds 50%.
 - **Fight**: turret weapons aim at the cursor. Destroyed ships drop scrap, credits, sometimes blueprints.
 - **Dock** (E) at friendly stations: sell cargo, repair, buy blueprints, save.
+- **Jettison** (C, or the Cargo readout on touch): dump cargo out of a full hold to make room. It's lost for good.
 - **Reputation**: per-faction standing from -100 to 100. Hostile at -25 or lower, Allied at 50 or higher.
 
 ## Systems (current state)
@@ -98,10 +99,16 @@ recordings; there are no synth beeps.
 - **Exploration music** comes with 20–45 s of silence between pieces and doesn't repeat the last one.
 - **Combat** fades in within half a second of hostiles arriving. It leaves after 6 s of calm, and the interrupted
   piece resumes where it stopped.
-- **Fanfares** (quest start and completion, blueprint found, death, respawn) duck the music for their length.
+- **Stings** (quest start and completion, blueprint found, death, respawn) are not fanfares. They use low brass,
+  distorted guitars and war drums on open fifths (no third, so never a cheery major), mixed with foley: a bolt
+  slamming home, a burst of data chatter, the reprint machinery spooling up, a comm signal breaking up. They duck
+  the music for their length.
+- **Effects** are industrial and lo-fi: heavy metal, hydraulics, relays and radio static, driven and bit-crushed.
+  No bells, chimes or coin jingles.
 - **World sounds** (other ships' fire, explosions, hits) are panned by screen position and fade out off screen.
 - **Loops:** the engine hum follows thrust, and the mining laser crackles while it cuts rock.
 - **Low-hull alarm:** sounds while under fire at below a quarter hull.
+- **Options** has Master, Music and Effects volume (music defaults to 40%, well under the effects).
 
 ## Story
 

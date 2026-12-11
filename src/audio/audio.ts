@@ -20,8 +20,8 @@ import { PIECES, PieceId } from './musicData';
 export type Sfx =
   | 'blaster' | 'cannon' | 'hit_hull' | 'hit_shield' | 'hit_rock' | 'explode_small' | 'explode_big' | 'rock_break'
   | 'pickup_scrap' | 'pickup_ore' | 'pickup_crystal' | 'credits' | 'build_place' | 'build_remove' | 'repair'
-  | 'error' | 'dock' | 'undock' | 'click' | 'ui_open' | 'comm' | 'alarm' | 'quest_start' | 'quest_done'
-  | 'blueprint' | 'death' | 'respawn';
+  | 'jettison' | 'error' | 'dock' | 'undock' | 'click' | 'ui_open' | 'comm' | 'alarm' | 'quest_start'
+  | 'quest_done' | 'blueprint' | 'death' | 'respawn';
 
 interface SfxDef {
   /** Base level, linear. */
@@ -52,6 +52,7 @@ const SFX: Record<Sfx, SfxDef> = {
   build_place: { vol: 0.85, gap: 0.05, spread: 0.05, max: 2 },
   build_remove: { vol: 0.85, gap: 0.05, spread: 0.05, max: 2 },
   repair: { vol: 0.75, gap: 0.2, spread: 0.03, max: 1 },
+  jettison: { vol: 0.8, gap: 0.25, spread: 0.05, max: 2 },
   error: { vol: 0.6, gap: 0.25, spread: 0, max: 1 },
   dock: { vol: 0.95, gap: 0.5, spread: 0, max: 1 },
   undock: { vol: 0.85, gap: 0.5, spread: 0, max: 1 },
@@ -59,9 +60,9 @@ const SFX: Record<Sfx, SfxDef> = {
   ui_open: { vol: 0.5, gap: 0.1, spread: 0.03, max: 1 },
   comm: { vol: 0.6, gap: 0.3, spread: 0.02, max: 1 },
   alarm: { vol: 0.5, gap: 3.5, spread: 0, max: 1 },
-  quest_start: { vol: 0.85, gap: 1, spread: 0, max: 1, duck: 2.2 },
-  quest_done: { vol: 0.9, gap: 1, spread: 0, max: 1, duck: 3.2 },
-  blueprint: { vol: 0.85, gap: 1, spread: 0, max: 1, duck: 2.6 },
+  quest_start: { vol: 0.85, gap: 1, spread: 0, max: 1, duck: 2.0 },
+  quest_done: { vol: 0.9, gap: 1, spread: 0, max: 1, duck: 2.4 },
+  blueprint: { vol: 0.85, gap: 1, spread: 0, max: 1, duck: 2.4 },
   death: { vol: 0.95, gap: 1, spread: 0, max: 1, duck: 4 },
   respawn: { vol: 0.85, gap: 1, spread: 0, max: 1, duck: 3 },
 };
@@ -69,6 +70,9 @@ const SFX: Record<Sfx, SfxDef> = {
 type LoopName = 'engine' | 'mining';
 
 export type Mood = 'title' | 'explore' | 'docked' | 'hollow';
+
+export type VolumeKind = 'master' | 'music' | 'sfx';
+export type Volumes = Record<VolumeKind, number>;
 
 /** What the game tells the audio system every frame. */
 export interface AudioFrame {
@@ -98,8 +102,11 @@ interface Pack {
 /** Exploration pieces, played with silence between them. */
 const EXPLORE: PieceId[] = ['drift', 'iron', 'title'];
 const MOOD_PIECE: Record<Exclude<Mood, 'explore'>, PieceId> = { title: 'title', docked: 'haven', hollow: 'hollow' };
-const DEFAULTS = { music: 0.55, sfx: 0.8 };
+/** Slider positions 0..1; the gain is the square. Music sits well under the effects by default. */
+export const VOLUME_DEFAULTS: Readonly<Volumes> = { master: 1, music: 0.4, sfx: 0.8 };
 const SETTINGS_KEY = 'driftborn.audio';
+/** v1 settings had no master volume and a louder music default. */
+const SETTINGS_VERSION = 2;
 /** How far into a loop's 0.5 s run-on the loop window starts (absorbs MP3 decoder padding). */
 const LOOP_SHIFT = 0.1;
 
@@ -144,9 +151,10 @@ function ctor<T>(name: string, legacy: string): Ctor<T> | undefined {
 }
 
 class AudioSystem {
-  volume = { ...DEFAULTS };
+  volume: Volumes = { ...VOLUME_DEFAULTS };
 
   private ctx: AudioContext | null = null;
+  private masterBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
   private duck: GainNode | null = null;
@@ -193,8 +201,13 @@ class AudioSystem {
 
   init(): void {
     try {
-      const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as Partial<typeof DEFAULTS> | null;
-      if (s) this.volume = { music: clamp01(s.music ?? DEFAULTS.music), sfx: clamp01(s.sfx ?? DEFAULTS.sfx) };
+      const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null') as (Partial<Volumes> & { v?: number }) | null;
+      if (s) {
+        const d = VOLUME_DEFAULTS;
+        this.volume = { master: clamp01(s.master ?? d.master), music: clamp01(s.music ?? d.music), sfx: clamp01(s.sfx ?? d.sfx) };
+        // Settings from before v2 were saved against a louder music default: bring the music down to today's.
+        if ((s.v ?? 1) < SETTINGS_VERSION) this.volume.music = Math.min(this.volume.music, d.music);
+      }
     } catch {
       // Unreadable settings: keep the defaults.
     }
@@ -213,42 +226,57 @@ class AudioSystem {
 
   // ------------------------------------------------------------------------------------------ settings
 
-  setVolume(kind: 'music' | 'sfx', v: number): void {
+  setVolume(kind: VolumeKind, v: number): void {
     this.volume[kind] = clamp01(v);
+    this.volumesChanged();
+  }
+
+  resetVolumes(): void {
+    this.volume = { ...VOLUME_DEFAULTS };
+    this.volumesChanged();
+  }
+
+  /** Music is audible at all (both its own and the master volume are up). */
+  musicOn(): boolean {
+    return this.volume.music > 0 && this.volume.master > 0;
+  }
+
+  private volumesChanged(): void {
     try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.volume));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ v: SETTINGS_VERSION, ...this.volume }));
     } catch {
       // Private mode etc: the setting just won't persist.
     }
     this.applyVolumes();
-    if (kind === 'music' && this.el) {
-      if (this.volume.music === 0) {
-        this.el.pause();
-      } else if (!this.everPlayed) {
-        // Music was off from the start, so nothing has played yet: this slider move is the gesture that starts it.
-        this.unlock();
-      } else if (this.elMode === 'on' && this.el.paused && !this.hidden && !this.combat) {
-        this.el.play().catch(() => undefined);
-      }
+    if (!this.el) return;
+    if (!this.musicOn()) {
+      this.el.pause();
+    } else if (!this.everPlayed) {
+      // Music was off from the start, so nothing has played yet: this slider move is the gesture that starts it.
+      this.unlock();
+    } else if (this.elMode === 'on' && this.el.paused && !this.hidden && !this.combat) {
+      this.el.play().catch(() => undefined);
     }
   }
 
   private applyVolumes(): void {
     if (!this.ctx) return;
     // Squared, so the slider feels even across its travel.
-    this.musicBus!.gain.setTargetAtTime(this.volume.music ** 2, this.ctx.currentTime, 0.03);
-    this.sfxBus!.gain.setTargetAtTime(this.volume.sfx ** 2, this.ctx.currentTime, 0.03);
+    const t = this.ctx.currentTime;
+    this.masterBus!.gain.setTargetAtTime(this.volume.master ** 2, t, 0.03);
+    this.musicBus!.gain.setTargetAtTime(this.volume.music ** 2, t, 0.03);
+    this.sfxBus!.gain.setTargetAtTime(this.volume.sfx ** 2, t, 0.03);
   }
 
   /** Title of what is playing, or null in a silence between pieces. */
   nowPlaying(): string | null {
-    if (this.volume.music === 0) return null;
+    if (!this.musicOn()) return null;
     if (this.combat) return PIECES.combat.title;
     return this.elMode === 'on' && this.piece ? PIECES[this.piece].title : null;
   }
 
   canSkip(): boolean {
-    return this.mood === 'explore' && !this.combat && this.volume.music > 0;
+    return this.mood === 'explore' && !this.combat && this.musicOn();
   }
 
   /** Move on to another exploration piece now. */
@@ -265,7 +293,7 @@ class AudioSystem {
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (ctx.state !== 'running' && !this.hidden) ctx.resume().catch(() => undefined);
-    if (this.hidden || !this.el || this.volume.music === 0) return;
+    if (this.hidden || !this.el || !this.musicOn()) return;
     if (!this.everPlayed) {
       // The first play() must happen inside the gesture: start the mood's piece right here.
       if (!this.starting) this.startPiece(this.mood === 'explore' ? this.pickExplore(null) : MOOD_PIECE[this.mood], 1.5);
@@ -280,6 +308,7 @@ class AudioSystem {
     if (!AC) return null;
     const ctx = new AC();
     const out = ctx.createGain();
+    this.masterBus = out;
     // Safety limiter on the output: music and a pile of explosions can sum past full scale.
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -6;
@@ -368,7 +397,7 @@ class AudioSystem {
       this.ctx?.suspend().catch(() => undefined);
     } else {
       this.ctx?.resume().catch(() => undefined);
-      if (this.el && this.elMode === 'on' && !this.combat && this.volume.music > 0) this.el.play().catch(() => undefined);
+      if (this.el && this.elMode === 'on' && !this.combat && this.musicOn()) this.el.play().catch(() => undefined);
     }
   }
 
@@ -377,7 +406,7 @@ class AudioSystem {
   /** Play an effect. vol scales its level; pan is -1 (left) to 1 (right). */
   sfx(name: Sfx, opts: { vol?: number; pan?: number; rate?: number } = {}): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running' || this.volume.sfx <= 0) return;
+    if (!ctx || ctx.state !== 'running' || this.volume.sfx <= 0 || this.volume.master <= 0) return;
     const def = SFX[name];
     const set = this.clips.get(name);
     if (!set?.length) return;
@@ -599,7 +628,7 @@ class AudioSystem {
     // Combat comes in quickly and leaves slowly, so a brief lull doesn't cut it off.
     this.hotFor = f.combat ? this.hotFor + dt : 0;
     this.calmFor = f.combat ? 0 : this.calmFor + dt;
-    if (!this.combat && this.hotFor > 0.3 && this.combatBuf && this.volume.music > 0 && ctx.state === 'running') {
+    if (!this.combat && this.hotFor > 0.3 && this.combatBuf && this.musicOn() && ctx.state === 'running') {
       this.startCombat();
     } else if (this.combat && this.calmFor > 6) {
       this.stopCombat(3);
@@ -613,7 +642,7 @@ class AudioSystem {
         this.elMode = 'off';
       }
     }
-    if (this.elMode === 'off' && this.next && !this.combat && this.volume.music > 0 && !this.hidden && this.everPlayed) {
+    if (this.elMode === 'off' && this.next && !this.combat && this.musicOn() && !this.hidden && this.everPlayed) {
       this.next.wait -= dt;
       if (this.next.wait <= 0) {
         const n = this.next;

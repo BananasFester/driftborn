@@ -34,6 +34,7 @@ from the game's own art.
 | `B` | Construction mode |
 | `E` | Dock at a station |
 | `J` | Journal: quests, faction standings, blueprints |
+| `C` | Cargo hold: jettison cargo to make room |
 | Mouse wheel | Zoom |
 | `Esc` | Pause / close panels |
 
@@ -45,6 +46,7 @@ from the game's own art.
 | Right thumbstick (anywhere on the right half) | Aim and fire, locking onto hostiles near your aim |
 | `MINE` (hold) | Mining laser, locked onto the nearest rock or wreck in range |
 | `DOCK` | Appears next to a friendly station |
+| `⏏ Cargo` (top left) | Cargo hold: jettison cargo to make room |
 | Top bar | Pause, journal, build, zoom, fullscreen (where the browser allows it) |
 | Build mode | Tap a free cell to fit a module, tap a module twice to remove it |
 
@@ -65,7 +67,8 @@ synthesizers, aiming for a dark, gritty sci-fi feel. There are six pieces:
 - an eerie piece for the Hollow
 
 Around thirty effects cover weapons, impacts, explosions, mining, engines, docking clamps, pickups, construction
-and story moments. The pause menu has Music and Effects volume, the piece now playing, and a Next button. Sound
+and story moments, built from heavy metal, hydraulics, relays and radio static. **Options** (on the title screen
+and in the pause menu) has Master, Music and Effects volume, the piece now playing, and a Next button. Sound
 starts with your first tap or key press, as browsers require, and pauses when you switch away.
 
 The sources are Python scripts in `audio/`, with the melodies written by hand in `audio/songs.py`; `CLAUDE.md`

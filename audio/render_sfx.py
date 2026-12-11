@@ -1,7 +1,11 @@
 """
 Build Driftborn's sound effects from recordings: Kenney's CC0 foley (metal, plate, mining, glass, latches, doors)
-and the recorded effect samples in the GeneralUser GS soundfont (gunshot, explosion, thunder, jet, burst, siren),
-processed into sci-fi sounds. Musical stings are rendered from the soundfont's orchestra with reverb.
+and the recorded effect samples in the GeneralUser GS soundfont (gunshot, explosion, thunder, jet, burst, siren,
+radio interference, engine, creaking door), processed into sci-fi sounds.
+
+The palette is dark and gritty: heavy metal, hydraulics, relays and radio static, driven and crushed. Story stings
+are low brass, guitars and war drums on open fifths (no third, so never a cheery major fanfare), mixed with that
+same foley. No bells, celesta, harp or coin jingles.
 
 Output: public/audio/sfx.json  {"loops": {name: seconds}, "clips": {"name.variant": base64 mono MP3}}
 Analysis: .audio/build/sfx/report.txt and waveforms.png
@@ -126,6 +130,75 @@ def scatter(rng, pieces: list, n: int, t0: float, t1: float, gain_db: float, pit
     return out
 
 
+def nz(x: np.ndarray) -> np.ndarray:
+    """Scale to a peak of 1. The soundfont's effect samples render some 20 dB below Kenney's foley, so sources are
+    normalised before layering and layer gains mean what they say."""
+    return (x / (float(np.abs(x).max()) + 1e-9)).astype(np.float32)
+
+
+def static(dur: float = 2.0) -> np.ndarray:
+    """Radio interference (the soundfont's recorded 'Interference' effect), peak-normalised."""
+    return nz(sfnote('11-127', 'C4', dur))
+
+
+def hiss(note: str = 'C5', dur: float = 0.8) -> np.ndarray:
+    """Compressed air: the soundfont's 'Burst Noise', peak-normalised."""
+    return nz(sfnote('9-125', note, dur))
+
+
+def tick() -> np.ndarray:
+    """A relay tick (Kenney's metal click, which is recorded quietly), peak-normalised."""
+    return nz(rpg('metal_click'))
+
+
+def radio(x: np.ndarray, lo: float = 450, hi: float = 3200, amount: float = 0.5) -> np.ndarray:
+    """Squeezed through a comm channel: band-limited and overdriven."""
+    return drive(bpf(x, lo, hi, 2), amount)
+
+
+def grit(x: np.ndarray, mix: float = 0.25, bits: int = 5, hold: int = 3) -> np.ndarray:
+    """Parallel lo-fi crunch: the sound's mid band, bit-crushed and decimated, mixed back in under the original."""
+    band = bpf(x, 300, 4500, 2)
+    peak = float(np.abs(band).max()) + 1e-9
+    crunch = lpf(dsp.crush(band / peak, bits, hold) * peak, 7000, 2)
+    return (x + crunch * mix).astype(np.float32)
+
+
+def glide(x: np.ndarray, r0: float, r1: float, dur: float, curve: float = 1.0) -> np.ndarray:
+    """Tape-speed glide from rate r0 to r1 across `dur` seconds of output: a motor spinning up or down."""
+    t = np.linspace(0, 1, int(dur * SR)) ** curve
+    pos = np.cumsum(r0 + (r1 - r0) * t)
+    pos = pos[pos < len(x) - 1]
+    return dsp.fit(np.interp(pos, np.arange(len(x)), x).astype(np.float32), int(dur * SR))
+
+
+def stutter(n: int, rng, on: tuple = (0.02, 0.07), off: tuple = (0.01, 0.05), edge: float = 0.002) -> np.ndarray:
+    """A random on/off gate with soft edges: a radio signal breaking up, an arc welder crackling."""
+    g = np.zeros(n, np.float32)
+    t = 0
+    while t < n:
+        a, b = int(rng.uniform(*on) * SR), int(rng.uniform(*off) * SR)
+        g[t:t + a] = 1
+        t += a + b
+    k = np.hanning(2 * max(1, int(edge * SR)))
+    return np.convolve(g, k / k.sum(), mode='same').astype(np.float32)
+
+
+def chatter(rng, t0: float, span: float, n: int, gain: float) -> list:
+    """Data chatter: n short grains of radio interference, each through its own narrow band, and relay ticks."""
+    src = static()
+    t1 = tick()
+    out = []
+    for _ in range(n):
+        g = seg(src, rng.uniform(0.1, 1.6), rng.uniform(0.015, 0.045), 0.001, 0.006)
+        fc = rng.uniform(800, 2600)
+        g = bpf(g, fc / 1.35, fc * 1.35, 2)
+        out.append((g / (np.abs(g).max() + 1e-9), t0 + rng.uniform(0, span), gain - rng.uniform(0, 6)))
+    for _ in range(n // 2):
+        out.append((decay(repitch(t1, rng.uniform(1.2, 1.8)), 0.035), t0 + rng.uniform(0, span), gain - 4 - rng.uniform(0, 5)))
+    return out
+
+
 def loopify(x: np.ndarray, start: float, period: float, xfade: float = 0.25) -> np.ndarray:
     """A seamless loop of `period` seconds cut from a sustained recording: the material just past the end is
     crossfaded (equal power) over the loop's head, so the end flows into the start."""
@@ -224,38 +297,79 @@ def rock_break(v: int) -> np.ndarray:
 
 
 def pickup_scrap(v: int) -> np.ndarray:
-    return layer((decay(repitch(imp('metal_light', v + 1), 1.35), 0.22), 0, 0),
-                 (decay(rpg('metal_click'), 0.12), 0.02, -8), length=0.26)
+    return drive(layer((decay(repitch(imp('metal_light', v + 1), 1.2), 0.22), 0, 0),
+                       (decay(repitch(rpg('metal_click'), 0.85), 0.1), 0.02, -8), length=0.26), 0.3)
 
 
 def pickup_ore(v: int) -> np.ndarray:
-    return layer((decay(repitch(imp('mining', v + 2), 1.6), 0.16), 0, 0),
-                 (decay(repitch(imp('generic_light', v), 1.4), 0.1), 0.03, -6), length=0.22)
+    return drive(layer((decay(repitch(imp('mining', v + 2), 1.45), 0.16), 0, 0),
+                       (decay(repitch(imp('generic_light', v), 1.2), 0.1), 0.03, -6), length=0.22), 0.25)
 
 
 def pickup_crystal(v: int) -> np.ndarray:
-    return layer((decay(repitch(imp('glass_light', v), 1.5), 0.3), 0, 0),
-                 (decay(comb(repitch(imp('glass_medium', v + 2), 2.0), 880, 0.8, 0.5), 0.45), 0.05, -5), length=0.5)
+    # A shard knocking into the hold: a dull glass clack with a cold, low ring (a comb tuned to D4), not a chime.
+    clack = decay(repitch(imp('glass_medium', v + 1), 0.9), 0.18)
+    ring = decay(comb(repitch(imp('glass_light', v), 0.8), 293.66, 0.85, 0.6), 0.45, 1.6)
+    tick = decay(repitch(imp('mining', v), 1.3), 0.08)
+    return drive(layer((clack, 0, 0), (ring, 0.005, -6), (tick, 0, -8), length=0.5), 0.3)
 
 
 def credits(v: int) -> np.ndarray:
-    return drive(decay(repitch(rpg('handle_coins_2' if v else 'handle_coins'), 1.1), 0.45, 1.5), 0.4)
+    # Credits as hardware: a mechanical counter rolls over (accelerating relay ticks), a register drops with a
+    # heavy chunk, and a short burst of data confirms the transfer.
+    rng = np.random.default_rng(40 + v)
+    t1 = tick()
+    times = (0.0, 0.045, 0.085, 0.12)
+    ticks = [(lpf(decay(repitch(t1, rng.uniform(0.85, 1.05)), 0.04), 5000, 2), t, -5 - 1.2 * k) for k, t in enumerate(times)]
+    end = 0.15
+    chunk = layer((lpf(repitch(rpg('metal_latch'), (0.7, 0.62)[v]), 4000, 2), 0, 0),
+                  (decay(repitch(imp('punch_medium', v), 0.85), 0.15), 0, -4),
+                  (decay(repitch(rpg('metal_pot_1'), (1.1, 0.95)[v]), 0.2), 0.005, -12))
+    blip = radio(seg(static(), 0.4 + 0.2 * v, 0.06, 0.001, 0.015), 1300, 2600, 0.6)
+    x = layer(*ticks, (chunk, end, 0), (blip, end + 0.02, -12), length=end + 0.32)
+    return grit(drive(x, 0.3), 0.25)
 
 
 def build_place(v: int) -> np.ndarray:
-    return layer((rpg('metal_latch'), 0, -2), (decay(repitch(imp('plate_medium', v), 0.8), 0.35), 0.02, 0),
-                 (decay(repitch(imp('punch_medium', v), 0.8), 0.25), 0.02, -3), length=0.42)
+    # Bolting a module on: the clamp, three fast rivet-gun hits and a short hiss of sealant.
+    rivet = layer((decay(repitch(imp('punch_medium', v), 1.25), 0.06), 0, 0), (decay(repitch(tick(), 0.8), 0.05), 0, -6))
+    seal = decay(hpf(hiss('C5', 0.5), 2500, 2), 0.25, 1.2)
+    x = layer((repitch(rpg('metal_latch'), 0.8), 0, -2), (decay(repitch(imp('plate_medium', v), 0.75), 0.35), 0.02, 0),
+              (rivet, 0.12, -4), (rivet, 0.17, -5), (rivet, 0.22, -6), (seal, 0.27, -16), length=0.6)
+    return drive(x, 0.3)
 
 
 def build_remove(v: int) -> np.ndarray:
-    return layer((decay(repitch(rpg('door_open_2'), 0.85), 0.45), 0, 0),
-                 (decay(repitch(imp('metal_medium', v + 1), 0.7), 0.3), 0.05, -4), length=0.5)
+    # Unbolting: a ratchet, a groan of bending metal (a creaking door, slowed) and loose bits clattering away.
+    rng = np.random.default_rng(70 + v)
+    ratchet = [(lpf(decay(repitch(tick(), 0.75), 0.05), 5000, 2), t, -7) for t in (0.0, 0.06, 0.12)]
+    groan = decay(repitch(nz(sfnote('2-124', 'C4', 1.0)), 0.6), 0.45)
+    clatter = scatter(rng, [imp('metal_light', i) for i in range(5)], 4, 0.25, 0.5, -10)
+    x = layer(*ratchet, (groan, 0.1, -6), (decay(repitch(imp('metal_medium', v + 1), 0.7), 0.3), 0.2, -3), *clatter, length=0.7)
+    return drive(x, 0.3)
 
 
 def repair(v: int) -> np.ndarray:
-    return layer((decay(repitch(rpg('metal_click'), 0.9), 0.12), 0, 0), (decay(rpg('metal_click'), 0.12), 0.11, -2),
-                 (decay(repitch(rpg('metal_latch'), 0.8), 0.2), 0.24, 0),
-                 (decay(repitch(imp('plate_light', 1), 0.9), 0.3), 0.26, -8), length=0.6)
+    # Field welding: two ratchet pulls, a crackling arc (radio static gated into bursts), then a clamp.
+    rng = np.random.default_rng(60)
+    arc = hpf(seg(static(), 0.3, 0.42, 0.005, 0.03), 1200, 2)
+    arc = lpf(drive(arc * stutter(len(arc), rng, (0.015, 0.05), (0.005, 0.03)), 0.6), 6000, 2)
+    ratchet = lpf(decay(repitch(tick(), 0.8), 0.06), 4500, 2)
+    x = layer((ratchet, 0, -7), (ratchet, 0.07, -8), (arc, 0.12, -6), (lpf(repitch(rpg('metal_latch'), 0.7), 4000, 2), 0.58, 0),
+              (decay(repitch(imp('plate_light', 1), 0.8), 0.3), 0.6, -8), length=0.9)
+    return grit(x, 0.2)
+
+
+def jettison(v: int) -> np.ndarray:
+    # Cargo dumped out of the hold: the hatch thunks open, compressed air blasts it out, and loose bits tumble away.
+    rng = np.random.default_rng(80 + v)
+    hatch = layer((repitch(imp('metal_heavy', 1), 0.65), 0, 0), (decay(repitch(imp('punch_medium', 1), 0.7), 0.3), 0, -3),
+                  (decay(repitch(nz(sfnote('3-124', 'C4', 1.0)), 0.75), 0.4), 0.0, -8))
+    blast = bpf(hiss('C4', 1.2), 250, 6000, 2)
+    blast = blast * dsp.env(len(blast), 0.01, 0.75, 0.05, 1.6)
+    tumble = scatter(rng, [imp('metal_light', i) for i in range(5)] + [imp('mining', i) for i in range(5)], 7, 0.12, 0.6, -12, (0.8, 1.3))
+    x = layer((hatch, 0, 0), (blast, 0.03, -6), *tumble, length=1.0)
+    return grit(drive(x, 0.3), 0.2)
 
 
 def error(v: int) -> np.ndarray:
@@ -278,18 +392,23 @@ def undock(v: int) -> np.ndarray:
 
 
 def click(v: int) -> np.ndarray:
-    return decay(hpf(repitch(rpg('metal_click'), (1.35, 1.2)[v]), 600, 2), 0.07, 1.5)
+    # A relay: short, dry and a little crunchy.
+    return drive(lpf(decay(hpf(repitch(rpg('metal_click'), (1.05, 0.95)[v]), 400, 2), 0.06, 1.5), 6000, 2), 0.35)
 
 
 def ui_open(v: int) -> np.ndarray:
-    return layer((decay(hpf(repitch(rpg('cloth_belt'), 1.3), 900, 2), 0.25), 0, -4),
-                 (decay(repitch(rpg('metal_latch'), 1.4), 0.1), 0.06, 0), length=0.3)
+    # A console waking: a relay clack, a short servo whine (an engine recording sped up) and a tick of static.
+    servo = bpf(glide(nz(sfnote('1-125', 'C4', 1.0)), 1.4, 2.4, 0.14), 500, 3000, 2)
+    servo = servo * dsp.env(len(servo), 0.01, 0.13, 0.0, 1.4)
+    blip = bpf(seg(static(), 0.3, 0.03, 0.001, 0.01), 1000, 3000, 2)
+    latch = lpf(decay(repitch(rpg('metal_latch'), 0.75), 0.12), 4500, 2)
+    return drive(layer((latch, 0, 0), (servo, 0.02, -9), (blip, 0.0, -18), length=0.3), 0.3)
 
 
 def comm(v: int) -> np.ndarray:
     squelch = decay(bpf(sfnote('11-127', 'E4', 0.4), 450, 3500, 2), 0.3, 1.2)
-    return layer((decay(rpg('metal_click'), 0.08), 0, -4), (drive(squelch, 0.4), 0.01, 0),
-                 (decay(rpg('metal_click'), 0.08), 0.3, -8), length=0.4)
+    return grit(layer((decay(rpg('metal_click'), 0.08), 0, -4), (drive(squelch, 0.4), 0.01, 0),
+                      (decay(rpg('metal_click'), 0.08), 0.3, -8), length=0.4), 0.3)
 
 
 def alarm(v: int) -> np.ndarray:
@@ -357,56 +476,100 @@ def sting(parts: list, length: float, rt: float = 2.4, wet: float = 0.32) -> np.
 
 
 def quest_start(v: int) -> np.ndarray:
-    return sting([
-        ('1-60', 0, [(0, 1.3, 'D3', 96), (0, 1.3, 'A3', 90)], False),
-        ('0-47', -4, [(0, 1.5, 'D2', 104)], False),
-        ('0-53', -6, [(0.12, 1.6, 'D4', 70), (0.12, 1.6, 'F4', 66), (0.12, 1.6, 'A4', 66)], False),
-        ('0-43', -6, [(0, 1.6, 'D2', 90)], False),
-    ], 3.0)
+    # New orders: the comm channel opens (a click and a burst of static), then a low, uneasy swell: an open fifth in
+    # the trombones, tuba and tremolo strings, with a high tremolo E-flat sinking to D (the score's Phrygian colour).
+    music = sting([
+        ('0-57', -1, [(0.25, 1.6, 'D3', 92), (0.25, 1.6, 'A3', 88)], False),
+        ('0-58', -3, [(0.25, 1.8, 'D2', 100)], False),
+        ('0-44', -6, [(0.15, 1.9, 'D2', 96), (0.15, 1.9, 'A2', 92)], False),
+        ('0-44', -15, [(0.3, 0.7, 'Eb5', 70), (1.0, 1.0, 'D5', 64)], False),
+        ('0-47', -6, [(0.25, 1.2, 'D2', 100)], False),
+        ('0-116', -6, [(0.25, 1.2, 'C2', 110)], False),
+    ], 2.6, rt=2.4, wet=0.3)
+    click = decay(tick(), 0.06)
+    burst = radio(seg(static(), 0.2, 0.32, 0.002, 0.08), 450, 3200, 0.6)
+    x = layer((music, 0, 0), (click, 0, -8), (burst, 0.01, -9), (click, 0.33, -12), length=2.6)
+    return grit(dsp.tape(x, 0.4), 0.2)
 
 
 def quest_done(v: int) -> np.ndarray:
-    return sting([
-        ('0-61', 0, [(0, 0.34, 'Bb3', 100), (0, 0.34, 'D4', 96), (0, 0.34, 'F4', 96),
-                     (0.4, 0.34, 'C4', 104), (0.4, 0.34, 'E4', 100), (0.4, 0.34, 'G4', 100),
-                     (0.8, 1.7, 'D4', 112), (0.8, 1.7, 'F#4', 108), (0.8, 1.7, 'A4', 108), (0.8, 1.7, 'D5', 108)], False),
-        ('0-60', -4, [(0, 0.34, 'Bb2', 96), (0, 0.34, 'F3', 92), (0.4, 0.34, 'C3', 100), (0.4, 0.34, 'G3', 96),
-                      (0.8, 1.7, 'D3', 108), (0.8, 1.7, 'A3', 104)], False),
-        ('0-47', -5, [(0, 0.4, 'F2', 92), (0.4, 0.4, 'G2', 96), (0.8, 1.2, 'D2', 118)], False),
-        ('0-116', -5, [(0.8, 1.0, 'C2', 112)], False),
-        ('0-48', -10, [(0.8, 2.0, 57, 100)], True),
-        ('0-52', -7, [(0.8, 1.8, 'D4', 82), (0.8, 1.8, 'F#4', 78), (0.8, 1.8, 'A4', 78)], False),
-    ], 3.6)
+    # Objective complete, without a fanfare: a short chug on A, then a heavy bolt slams home as the low brass,
+    # distorted guitars and war drums land on D. Open fifths only (no third: neither cheery major nor sorry minor),
+    # with a hiss and a burst of radio static in the tail.
+    music = sting([
+        ('0-57', 0, [(0, 0.16, 'A2', 100), (0, 0.16, 'E3', 96),
+                     (0.2, 1.8, 'D2', 120), (0.2, 1.8, 'A2', 116), (0.2, 1.8, 'D3', 112)], False),
+        ('0-58', -2, [(0, 0.16, 'A1', 100), (0.2, 2.0, 'D1', 120)], False),
+        ('0-60', -6, [(0.2, 1.6, 'A3', 96), (0.2, 1.6, 'D4', 92)], False),
+        ('0-30', -9, [(0, 0.14, 'A2', 108), (0, 0.14, 'E3', 102),
+                      (0.2, 1.4, 'D2', 118), (0.2, 1.4, 'A2', 112), (0.2, 1.4, 'D3', 108)], False),
+        ('0-116', -3, [(0, 0.5, 'C2', 100), (0.2, 1.5, 'C2', 127)], False),
+        ('8-116', -6, [(0.2, 1.5, 'C2', 120)], False),
+        ('0-48', -9, [(0.2, 1.8, 'D2', 100), (0.2, 1.8, 'A2', 96)], False),
+        ('0-52', -11, [(0.25, 1.6, 'D3', 84), (0.25, 1.6, 'A3', 80)], False),
+    ], 2.8, rt=2.2, wet=0.28)
+    bolt = layer((repitch(imp('metal_heavy', 2), 0.62), 0, 0), (repitch(imp('punch_heavy', 1), 0.55), 0, -2),
+                 (decay(repitch(nz(sfnote('3-124', 'C4', 1.0)), 0.7), 0.5), 0.01, -8))
+    air = decay(hpf(hiss('C5', 0.8), 1800, 2), 0.6, 1.3)
+    crackle = radio(decay(static(1.2), 0.7, 1.4), 600, 4000, 0.6)
+    x = layer((music, 0, 0), (bolt, 0.2, -4), (air, 0.3, -20), (crackle, 0.22, -21), length=2.8)
+    return grit(dsp.tape(x, 0.45), 0.2)
 
 
 def blueprint(v: int) -> np.ndarray:
-    gliss = [(0.025 * i, 0.4, p, 70 + i) for i, p in enumerate(['D4', 'E4', 'F4', 'G4', 'A4', 'Bb4', 'C5', 'D5', 'E5', 'F5', 'G5', 'A5'])]
-    return sting([
-        ('0-8', 0, [(0.30, 1.4, 'A5', 84), (0.42, 1.3, 'D6', 84), (0.54, 1.2, 'F6', 84), (0.66, 1.2, 'A6', 88)], False),
-        ('0-46', -6, gliss, False),
-        ('0-92', -9, [(0.2, 1.8, 'D5', 72), (0.2, 1.8, 'A5', 68)], False),
-        ('0-53', -10, [(0.3, 1.6, 'D4', 62), (0.3, 1.6, 'A4', 60)], False),
-    ], 3.0, rt=3.0, wet=0.4)
+    # A schematic comes through: a burst of data chatter (static grains and relay ticks), a lock clunk, then a cold,
+    # low bloom of choir and strings over a bowed-metal drone (a struck bell through a comb tuned to D2). No chimes.
+    rng = np.random.default_rng(55)
+    lock = layer((repitch(rpg('metal_latch'), 0.8), 0, 0), (decay(repitch(imp('punch_medium', 2), 0.7), 0.25), 0, -4))
+    drone = decay(comb(repitch(imp('bell_heavy', 1), 0.5), 73.42, 0.93, 0.9), 1.8, 1.4)
+    music = sting([
+        ('0-52', 0, [(0.55, 1.8, 'D3', 86), (0.55, 1.8, 'A3', 82)], False),
+        ('0-49', -3, [(0.55, 1.9, 'D2', 92), (0.55, 1.9, 'A2', 88)], False),
+        ('0-60', -7, [(0.6, 1.4, 'A3', 84)], False),
+    ], 2.8, rt=2.8, wet=0.34)
+    x = layer((music, 0, 0), *chatter(rng, 0.0, 0.5, 14, -9), (lock, 0.52, -3), (drone, 0.55, -9), length=2.8)
+    return grit(dsp.tape(x, 0.4), 0.25)
 
 
 def death(v: int) -> np.ndarray:
-    return sting([
+    # A clashing low-brass cluster, tuba, taiko and a timpani roll over thunder, while the comm signal breaks up
+    # into static and drops out.
+    rng = np.random.default_rng(90)
+    music = sting([
         ('0-57', 0, [(0, 2.2, 'D2', 112), (0, 2.2, 'Eb2', 104), (0, 2.2, 'A2', 106)], False),
         ('0-58', -3, [(0, 2.6, 'D1', 112)], False),
         ('0-116', -3, [(0, 1.5, 'C2', 124), (0.28, 1.0, 'G2', 96)], False),
         ('0-47', -6, [(0, 1.0, 'D2', 120)] + [(1.0 + k / 7, 1 / 7, 'D2', 90 - 2 * k) for k in range(10)], False),
-        ('0-53', -6, [(0.35, 0.65, 'A4', 74), (0.95, 0.65, 'F4', 70), (1.55, 1.2, 'D4', 66)], False),
         ('2-122', -6, [(0, 3.0, 'C4', 110)], False),
     ], 4.2, rt=3.0, wet=0.36)
+    lost = seg(static(), 0.1, 1.7, 0.01, 0.01)
+    n = len(lost)
+    gate = np.ones(n, np.float32)
+    gate[int(0.9 * SR):] = stutter(n - int(0.9 * SR), rng, (0.03, 0.09), (0.03, 0.12)) * np.linspace(1, 0.3, n - int(0.9 * SR))
+    lost = radio(lost * gate, 500, 3500, 0.7)
+    x = layer((music, 0, 0), (lost, 0.15, -16), length=4.2)
+    return grit(dsp.tape(x, 0.4), 0.2)
 
 
 def respawn(v: int) -> np.ndarray:
-    return sting([
-        ('0-119', -2, [(0, 1.36, 'C4', 96)], False),
-        ('0-52', 0, [(1.36, 1.6, 'D4', 80), (1.36, 1.6, 'F4', 76), (1.36, 1.6, 'A4', 76), (1.36, 1.6, 'D5', 76)], False),
-        ('0-49', -4, [(1.36, 1.8, 'D3', 76), (1.36, 1.8, 'A3', 72), (1.36, 1.8, 'D4', 72)], False),
-        ('0-8', -6, [(1.36, 1.2, 'D6', 84), (1.5, 1.2, 'A5', 80)], False),
-    ], 3.6)
+    # MOTH reprints the ship: machinery spools up (an engine recording swept up in speed, relays clacking), the
+    # clamps let go with a deep thud and a hiss, and the low strings and brass settle on an open fifth.
+    spool = bpf(glide(nz(sfnote('1-125', 'C4', 2.5)), 0.35, 1.25, 1.15, 1.6), 120, 3000, 2)
+    fade = int(0.3 * SR)
+    spool[:fade] *= np.linspace(0, 1, fade) ** 2
+    spool[-int(0.03 * SR):] *= np.linspace(1, 0, int(0.03 * SR))
+    relays = [(lpf(decay(repitch(tick(), r), 0.05), 5000, 2), t, -12) for t, r in ((0.0, 0.9), (0.12, 1.0), (0.5, 1.1), (0.85, 1.2))]
+    clamp = layer((repitch(rpg('metal_latch'), 0.75), 0, 0), (decay(repitch(imp('plate_heavy', 2), 0.55), 0.6), 0.01, -3),
+                  (repitch(imp('punch_heavy', 2), 0.5), 0, -1))
+    air = decay(hpf(hiss('C5', 0.9), 1500, 2), 0.8, 1.2)
+    music = sting([
+        ('0-49', 0, [(1.15, 2.0, 'D2', 96), (1.15, 2.0, 'A2', 92), (1.15, 2.0, 'D3', 88)], False),
+        ('0-57', -3, [(1.15, 1.8, 'D2', 100), (1.15, 1.8, 'A2', 96)], False),
+        ('0-52', -8, [(1.2, 1.8, 'D3', 80), (1.2, 1.8, 'A3', 76)], False),
+        ('0-116', -4, [(1.15, 1.2, 'C2', 118)], False),
+    ], 3.4, rt=2.6, wet=0.3)
+    x = layer((music, 0, 0), (spool, 0, -8), *relays, (clamp, 1.15, -3), (air, 1.2, -18), length=3.4)
+    return grit(dsp.tape(x, 0.45), 0.2)
 
 
 # ------------------------------------------------------------------------------------------------ catalogue
@@ -418,10 +581,11 @@ ONESHOTS = {
     'explode_big': (explode_big, 1, -8), 'rock_break': (rock_break, 2, -12), 'pickup_scrap': (pickup_scrap, 2, -18),
     'pickup_ore': (pickup_ore, 2, -18), 'pickup_crystal': (pickup_crystal, 1, -18), 'credits': (credits, 2, -17),
     'build_place': (build_place, 2, -15), 'build_remove': (build_remove, 1, -16), 'repair': (repair, 1, -16),
+    'jettison': (jettison, 2, -14),
     'error': (error, 1, -16), 'dock': (dock, 1, -13), 'undock': (undock, 1, -15), 'click': (click, 2, -22),
     'ui_open': (ui_open, 1, -21), 'comm': (comm, 1, -18), 'alarm': (alarm, 1, -15),
-    'quest_start': (quest_start, 1, -13), 'quest_done': (quest_done, 1, -11), 'blueprint': (blueprint, 1, -13),
-    'death': (death, 1, -10), 'respawn': (respawn, 1, -14),
+    'quest_start': (quest_start, 1, -13), 'quest_done': (quest_done, 1, -12), 'blueprint': (blueprint, 1, -13),
+    'death': (death, 1, -10), 'respawn': (respawn, 1, -13),
 }
 LOOPS = {'mining': (mining_loop, -19), 'engine': (engine_loop, -21)}
 

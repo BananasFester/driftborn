@@ -17,6 +17,10 @@ export class Hud {
   private game: Game;
   private root: HTMLElement;
   private status: HTMLElement;
+  private cargoBtn: HTMLElement;
+  private cargoFill: HTMLElement;
+  private cargoCredits: HTMLElement;
+  private power: HTMLElement;
   private quest: HTMLElement;
   private messagesEl: HTMLElement;
   private prompt: HTMLElement;
@@ -25,6 +29,7 @@ export class Hud {
   private minimap: HTMLCanvasElement;
   private cache = new Map<HTMLElement, string>();
   private messages: Message[] = [];
+  private cargoFull = false;
   private mapTick = 0;
 
   constructor(game: Game, root: HTMLElement) {
@@ -35,13 +40,24 @@ export class Hud {
         <div class="hud-row"><span class="lbl">HULL</span><div class="bar"><div class="bar-fill hull"></div></div></div>
         <div class="hud-row"><span class="lbl">SHLD</span><div class="bar"><div class="bar-fill shield"></div></div></div>
         <div class="hud-stats"></div>
+        <div class="hud-cargo">
+          <button class="hud-cargo-btn" data-hud="cargo" aria-label="Cargo hold: jettison cargo"><span class="eject">⏏</span> Cargo <b></b></button>
+          <span class="hud-credits"></span>
+        </div>
+        <div class="hud-power dim"></div>
       </div>
       <div class="panel hud-quest"></div>
       <div class="hud-messages"></div>
       <div class="hud-prompt"></div>
       <canvas class="minimap" width="200" height="200"></canvas>
-      <div class="hud-keys"><kbd>B</kbd> build · <kbd>J</kbd> journal · <kbd>E</kbd> dock · <kbd>Esc</kbd> pause</div>`;
+      <div class="hud-keys"><kbd>B</kbd> build · <kbd>J</kbd> journal · <kbd>C</kbd> cargo · <kbd>E</kbd> dock · <kbd>Esc</kbd> pause</div>`;
     this.status = root.querySelector('.hud-stats')!;
+    this.cargoBtn = root.querySelector('.hud-cargo-btn')!;
+    this.cargoFill = this.cargoBtn.querySelector('b')!;
+    this.cargoCredits = root.querySelector('.hud-credits')!;
+    this.power = root.querySelector('.hud-power')!;
+    // The cargo readout is a button: it opens the hold, where cargo can be jettisoned.
+    this.cargoBtn.addEventListener('click', () => this.game.ui.openCargo());
     this.quest = root.querySelector('.hud-quest')!;
     this.messagesEl = root.querySelector('.hud-messages')!;
     this.prompt = root.querySelector('.hud-prompt')!;
@@ -80,10 +96,16 @@ export class Hud {
     this.set(
       this.status,
       `<div>${Math.ceil(p.hull)}/${s.maxHull} hull${s.maxShield ? ` · ${Math.ceil(p.shield)}/${s.maxShield} shield` : ''}</div>
-       <div>${res}</div>
-       <div>Cargo ${g.cargoUsed()}/${s.cargo} · <span style="color:${RESOURCE_INFO.credits.color}">${g.cargo.credits} cr</span></div>
-       <div class="dim">Power ${s.powerUse}/${s.powerGen} · ${Math.round(len(p.vel))} m/s</div>`,
+       <div>${res}</div>`,
     );
+    this.set(this.cargoFill, `${g.cargoUsed()}/${s.cargo}`);
+    const full = g.cargoFree() <= 0;
+    if (full !== this.cargoFull) {
+      this.cargoFull = full;
+      this.cargoBtn.classList.toggle('full', full);
+    }
+    this.set(this.cargoCredits, `· <span style="color:${RESOURCE_INFO.credits.color}">${g.cargo.credits} cr</span>`);
+    this.set(this.power, `Power ${s.powerUse}/${s.powerGen} · ${Math.round(len(p.vel))} m/s`);
 
     const active = g.quests.active();
     const qhtml = active.length

@@ -1,4 +1,4 @@
-import { audio } from '../audio/audio';
+import { audio, VolumeKind } from '../audio/audio';
 import { FACTIONS, STANDING_COLOR } from '../game/factions';
 import type { Game } from '../game/game';
 import { MODULES } from '../game/modules';
@@ -15,6 +15,7 @@ export function titleHtml(hasSave: boolean, confirmNew: boolean): string {
       <div class="menu">
         ${hasSave ? '<button class="btn primary" data-action="continue">Continue</button>' : ''}
         <button class="btn ${hasSave ? '' : 'primary'}" data-action="new">${confirmNew ? 'Overwrite save and start over?' : 'New Game'}</button>
+        <button class="btn" data-action="options">Options</button>
       </div>
       ${controlsHtml()}
       <div class="dim small">Progress saves when you dock and when you finish a quest.</div>
@@ -23,22 +24,68 @@ export function titleHtml(hasSave: boolean, confirmNew: boolean): string {
 }
 
 export function pauseHtml(): string {
-  const now = audio.nowPlaying() ?? (audio.volume.music > 0 ? 'Silence between pieces' : 'Music off');
   return `
-    <div class="screen modal">
+    <div class="screen modal pause-screen">
       <h1>Paused</h1>
       <div class="menu">
         <button class="btn primary" data-action="resume">Resume</button>
         <button class="btn" data-action="journal">Journal</button>
+        <button class="btn" data-action="options">Options</button>
         <button class="btn" data-action="quit">Save and quit to title</button>
       </div>
+      ${controlsHtml()}
+    </div>`;
+}
+
+/** What the pause and options screens show for the music. */
+export function nowPlayingText(): string {
+  return audio.nowPlaying() ?? (audio.musicOn() ? 'Silence between pieces' : 'Music off');
+}
+
+const VOLUME_LABELS: Record<VolumeKind, string> = { master: 'Master', music: 'Music', sfx: 'Effects' };
+
+export function optionsHtml(): string {
+  const sliders = (['master', 'music', 'sfx'] as VolumeKind[])
+    .map((k) => {
+      const v = Math.round(audio.volume[k] * 100);
+      return `<label><span>${VOLUME_LABELS[k]}</span><input type="range" min="0" max="100" step="1" value="${v}" data-volume="${k}" aria-label="${VOLUME_LABELS[k]} volume"><output data-volume-value="${k}">${v}</output></label>`;
+    })
+    .join('');
+  return `
+    <div class="screen modal options-panel">
+      <h1>Options</h1>
+      <h3>Sound</h3>
       <div class="sound-settings">
-        <label><span>Music</span><input type="range" min="0" max="100" step="1" value="${Math.round(audio.volume.music * 100)}" data-volume="music" aria-label="Music volume"></label>
-        <label><span>Effects</span><input type="range" min="0" max="100" step="1" value="${Math.round(audio.volume.sfx * 100)}" data-volume="sfx" aria-label="Effects volume"></label>
-        <div class="now-playing"><span class="dim">Now playing</span> <b data-now-playing>${esc(now)}</b>
+        ${sliders}
+        <div class="now-playing"><span class="dim">Now playing</span> <b data-now-playing>${esc(nowPlayingText())}</b>
           <button class="btn small" data-action="next-track" ${audio.canSkip() ? '' : 'disabled'}>Next</button></div>
       </div>
-      ${controlsHtml()}
+      <div class="menu">
+        <button class="btn primary" data-action="options-back">Back <kbd>Esc</kbd></button>
+        <button class="btn small" data-action="options-reset">Restore defaults</button>
+      </div>
+    </div>`;
+}
+
+export function cargoHtml(game: Game): string {
+  const used = game.cargoUsed();
+  const cap = game.player.stats.cargo;
+  const rows = CARGO_RESOURCES.map((r) => {
+    const have = game.cargo[r];
+    const off = have > 0 ? '' : 'disabled';
+    return `<div class="trade-row cargo-row">
+      <span style="color:${RESOURCE_INFO[r].color}">${RESOURCE_INFO[r].name}</span><span>${have}</span>
+      <button class="btn small" data-action="jettison" data-arg="${r}:10" ${off}>Jettison 10</button>
+      <button class="btn small" data-action="jettison" data-arg="${r}:all" ${off}>All</button>
+    </div>`;
+  }).join('');
+  return `
+    <div class="screen modal cargo-panel">
+      <h1>Cargo hold</h1>
+      <div class="cargo-cap"><span>${used} / ${cap}</span>${bar(used, cap, used >= cap ? '#ff9a5e' : '#5ee0ff')}</div>
+      ${rows}
+      <p class="dim small">Jettisoned cargo is vented into space and lost. Stations pay for it.</p>
+      <div class="menu"><button class="btn primary" data-action="close-cargo">Close <kbd>C</kbd></button></div>
     </div>`;
 }
 

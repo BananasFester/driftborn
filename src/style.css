@@ -177,6 +177,53 @@ kbd {
   margin-top: 6px;
   line-height: 1.55;
 }
+/* The cargo readout doubles as the button that opens the hold (jettison). */
+.hud-cargo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 4px;
+}
+.hud-cargo-btn {
+  pointer-events: auto;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.hud-cargo-btn:hover {
+  border-color: var(--accent);
+}
+.hud-cargo-btn .eject {
+  color: var(--dim);
+}
+.hud-cargo-btn b {
+  font-weight: 600;
+}
+.hud-cargo-btn.full {
+  border-color: #ff9a5e;
+  color: #ff9a5e;
+  animation: cargo-full 1.6s ease-in-out infinite;
+}
+.hud-cargo-btn.full .eject {
+  color: #ff9a5e;
+}
+@keyframes cargo-full {
+  0%,
+  100% {
+    box-shadow: 0 0 10px rgba(255, 154, 94, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 2px rgba(255, 154, 94, 0.1);
+  }
+}
 
 .hud-quest {
   position: absolute;
@@ -343,7 +390,13 @@ li.done {
 .menu.row .btn {
   min-width: 0;
 }
-/* Pause menu: volume sliders and the current piece. */
+/* Options: volume sliders and the current piece. */
+.options-panel h3 {
+  color: var(--dim);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
 .sound-settings {
   display: grid;
   gap: 8px;
@@ -353,7 +406,7 @@ li.done {
 }
 .sound-settings label {
   display: grid;
-  grid-template-columns: 70px 1fr;
+  grid-template-columns: 70px 1fr 32px;
   align-items: center;
   gap: 12px;
   color: var(--dim);
@@ -367,6 +420,11 @@ li.done {
   background: transparent;
   cursor: pointer;
   touch-action: none;
+}
+.sound-settings output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
 }
 .now-playing {
   display: flex;
@@ -448,6 +506,21 @@ li.done {
 }
 .station-panel .trade-row:not(.bp):has(> :nth-child(2):last-child) {
   grid-template-columns: 1fr auto;
+}
+.cargo-panel {
+  width: 440px;
+}
+.cargo-panel .trade-row {
+  grid-template-columns: 1fr 44px auto auto;
+  text-align: left;
+}
+.cargo-cap {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 10px;
+  font-size: 14px;
 }
 
 .mod-list {
@@ -572,6 +645,10 @@ body.touch .hud-row {
 body.touch .hud-stats {
   margin-top: 3px;
   line-height: 1.4;
+}
+body.touch .hud-cargo-btn {
+  min-height: 28px;
+  padding: 3px 10px 3px 8px;
 }
 body.touch .minimap {
   top: 8px;
@@ -780,6 +857,24 @@ body.touch .btn kbd {
 }
 /* Short screens: keep the way out (Undock, Done) in reach without scrolling. */
 @media (max-height: 560px) {
+  /* The title menu goes in a row so the title screen fits without scrolling. */
+  .title-screen .menu {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .title-screen .menu .btn {
+    min-width: 0;
+    flex: 0 1 190px;
+  }
+  .pause-screen .menu {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 220px));
+    justify-content: center;
+  }
+  .pause-screen .menu .btn {
+    min-width: 0;
+  }
   .build-panel > .btn.primary:last-child {
     position: sticky;
     bottom: 0;

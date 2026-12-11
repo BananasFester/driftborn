@@ -6,6 +6,7 @@ import { Vec, add, clamp, dist, dot, fromAngle, len, norm, rayCircle, scale, sub
 import { render } from '../render/renderer';
 import { ACT1_QUESTS } from '../story/act1';
 import { QuestManager } from '../story/quests';
+import { hints } from '../ui/controls';
 import { TouchControls } from '../ui/touch';
 import { UI } from '../ui/ui';
 import { updateAI } from './ai';
@@ -14,7 +15,7 @@ import { BUILD_SAFE_RADIUS, DOCK_RANGE, TRACTOR_RANGE, WORLD_RADIUS } from './co
 import type { FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
 import { EventBus } from './events';
 import { FACTIONS, Reputation } from './factions';
-import { burst, explosion, floatText, shipDamageFx } from './fx';
+import { burst, explosion, floatText, jettisonFx, shipDamageFx } from './fx';
 import { dropLoot, spawnPickups } from './loot';
 import { MODULES, STARTING_UNLOCKS } from './modules';
 import { readSave, writeSave } from './save';
@@ -24,7 +25,7 @@ import { TEMPLATES } from './templates';
 import { CARGO_RESOURCES, CargoResource, Cost, ModuleType, RESOURCE_INFO, Resource } from './types';
 import { START_POS, buildSector } from './world';
 
-export type Panel = 'none' | 'title' | 'station' | 'build' | 'journal' | 'dead' | 'pause';
+export type Panel = 'none' | 'title' | 'station' | 'build' | 'journal' | 'dead' | 'pause' | 'options' | 'cargo';
 
 export class Game {
   readonly canvas: HTMLCanvasElement;
@@ -220,6 +221,7 @@ export class Game {
         if (!this.started || this.player.dead) return;
         if (i.wasPressed('KeyB')) this.tryBuild();
         else if (i.wasPressed('KeyJ')) this.ui.show('journal');
+        else if (i.wasPressed('KeyC')) this.ui.openCargo();
         else if (i.wasPressed('KeyE')) this.tryDock();
         else if (i.wasPressed('Escape', 'KeyP')) this.ui.show('pause');
         if (i.wheel) this.zoomBy(1 - i.wheel * 0.1);
@@ -232,6 +234,12 @@ export class Game {
         break;
       case 'pause':
         if (i.wasPressed('Escape', 'KeyP')) this.ui.show('none');
+        break;
+      case 'options':
+        if (i.wasPressed('Escape')) this.ui.closeOptions();
+        break;
+      case 'cargo':
+        if (i.wasPressed('Escape', 'KeyC')) this.ui.show('none');
         break;
       case 'station':
         if (i.wasPressed('Escape')) this.undock();
@@ -441,7 +449,7 @@ export class Game {
     hit.hitFlash = 0.06;
     if (rng.chance(dt * 20)) burst(this, end, RESOURCE_INFO[hit.resource].color, 1, 60, 0.4, 2.5);
     if (this.cargoFree() <= 0) {
-      this.warn('cargo', 'Cargo hold full. Sell it at a station or spend it building.', '#ff9a5e', 4);
+      this.warn('cargo', hints('{cargoFull}'), '#ff9a5e', 4);
       return;
     }
     this.mineAccum += p.stats.miningRate * (hit.kind === 'crystal' ? 0.5 : 1) * dt;
@@ -672,6 +680,18 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- inventory
+
+  /** Dump cargo out of the hold, for good: it vents out behind the ship. */
+  jettison(res: CargoResource, amount: number | 'all'): void {
+    const p = this.player;
+    const n = amount === 'all' ? this.cargo[res] : Math.min(this.cargo[res], amount);
+    if (n <= 0 || p.dead) return;
+    this.cargo[res] -= n;
+    const back = fromAngle(p.angle + Math.PI);
+    jettisonFx(this, add(p.pos, scale(back, p.stats.radius * 0.6)), RESOURCE_INFO[res].color, n, p.vel, back);
+    audio.sfx('jettison');
+    this.msg(`Jettisoned ${n} ${RESOURCE_INFO[res].name.toLowerCase()}`, RESOURCE_INFO[res].color);
+  }
 
   cargoUsed(): number {
     return this.cargo.scrap + this.cargo.ore + this.cargo.crystal;
