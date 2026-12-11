@@ -3,6 +3,8 @@
 A top-down space salvage game. Start as a derelict, build your ship module by module, mine, loot, fight pirates,
 earn allies, and find out what's growing inside the Hollow.
 
+**Play it:** https://bananasfester.github.io/driftborn/ (deployed automatically from `main` by GitHub Actions)
+
 ## Run it
 
 ```bash
