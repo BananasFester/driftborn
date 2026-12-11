@@ -2,8 +2,41 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="description" content="Start as a derelict. Build a ship. Survive the drift." />
+    <meta name="theme-color" content="#05070c" />
+    <!-- Launched from the home screen, run fullscreen like an app. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Driftborn" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Driftborn</title>
+    <style>
+      /* Inline so it shows before the game's code and styles have loaded. */
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 14px;
+        text-align: center;
+        background: radial-gradient(ellipse at 30% 25%, #1a1150 0%, #05070c 60%);
+        color: #8a98a8;
+        font: 14px 'Segoe UI', system-ui, -apple-system, sans-serif;
+        z-index: 10;
+      }
+      #loading b {
+        font-size: clamp(34px, 9vmin, 64px);
+        font-weight: 200;
+        letter-spacing: 0.3em;
+        color: #dbe5ef;
+        text-shadow: 0 0 24px rgba(94, 224, 255, 0.45);
+      }
+    </style>
   </head>
   <body>
     <canvas id="game"></canvas>
@@ -12,6 +45,7 @@
       <div id="overlay"></div>
       <div id="dialogue" class="hidden"></div>
     </div>
+    <div id="loading"><b>DRIFTBORN</b><span>Charting the void…</span></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -2,6 +2,7 @@ import { len } from '../core/vec';
 import { FACTIONS } from '../game/factions';
 import type { Game } from '../game/game';
 import { RESOURCE_INFO } from '../game/types';
+import { device } from './controls';
 import { esc } from './html';
 import { drawMinimap } from './minimap';
 
@@ -117,9 +118,12 @@ export class Hud {
     if (!p.dead && g.panel === 'none') {
       const st = g.nearestDockable();
       if (st) {
+        // On touch the DOCK button does this job.
         prompt = g.rep.hostile('player', st.faction)
           ? `<span style="color:${FACTIONS[st.faction].color}">${esc(st.name)} is hostile. No docking.</span>`
-          : `<kbd>E</kbd> Dock at <b style="color:${FACTIONS[st.faction].color}">${esc(st.name)}</b>`;
+          : device.touch
+            ? ''
+            : `<kbd>E</kbd> Dock at <b style="color:${FACTIONS[st.faction].color}">${esc(st.name)}</b>`;
       }
     }
     this.set(this.prompt, prompt);

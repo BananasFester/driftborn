@@ -1,13 +1,14 @@
+import { ART_SCALE, freeCanvas } from '../core/platform';
 import type { Station } from '../game/entities';
 import type { ModuleCell } from '../game/ship';
 import type { ModuleType } from '../game/types';
 import { drawGlow } from './glow';
 import { hex, makeCanvas, prng, rgb, shade, type RGB } from './noise';
 import { renderStone } from './rockArt';
-import { shipSprite } from './shipArt';
+import { freeShipSprite, shipSpriteOnce } from './shipArt';
 
 /** Station sprite pixels per world unit. */
-const SPX = 2.2;
+const SPX = 2.2 * ART_SCALE;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -118,7 +119,7 @@ function plate(g: Ctx, x: number, y: number, w: number, h: number, c: RGB): void
 function lamp(e: Ctx, x: number, y: number, color: string, r = 0.8): void {
   e.fillStyle = color;
   e.shadowColor = color;
-  e.shadowBlur = 10;
+  e.shadowBlur = 10 * ART_SCALE;
   e.beginPath();
   e.arc(x, y, r, 0, Math.PI * 2);
   e.fill();
@@ -255,6 +256,8 @@ function haven(st: Station): StationArt {
   const [core, cg, ce] = layer(R * 0.75);
   const rock = renderStone(R * 0.5, stoneShape(77, 10, 0.82, 1.08), 9001, 'ore', SPX);
   cg.drawImage(rock.cv, -rock.size / 2, -rock.size / 2, rock.size, rock.size);
+  freeCanvas(rock.cv);
+  freeCanvas(rock.glow);
   // Guild modules bolted around the rock.
   const pods: [number, number, number, ModuleCell[]][] = [
     [-R * 0.36, -R * 0.2, 2.6, [{ x: 0, y: 0, type: 'cargo' }, { x: 1, y: 0, type: 'cargo' }, { x: 0, y: 1, type: 'hull' }]],
@@ -263,7 +266,7 @@ function haven(st: Station): StationArt {
     [R * 0.3, -R * 0.32, -2.2, [{ x: 0, y: 0, type: 'hull' }, { x: 1, y: 0, type: 'hull' }, { x: 0, y: -1, type: 'cargo' }]],
   ];
   pods.forEach(([x, y, rot, cells], i) => {
-    const sp = shipSprite(cells, 'guild', 700 + i);
+    const sp = shipSpriteOnce(cells, 'guild', 700 + i);
     const k = 0.75;
     for (const [ctx, img] of [[cg, sp.base], [ce, sp.emissive]] as [Ctx, HTMLCanvasElement][]) {
       ctx.save();
@@ -272,6 +275,7 @@ function haven(st: Station): StationArt {
       ctx.drawImage(img, sp.ox * k, sp.oy * k, sp.w * k, sp.h * k);
       ctx.restore();
     }
+    freeShipSprite(sp);
   });
   // Refinery deck.
   cg.save();
@@ -425,13 +429,14 @@ function gallows(st: Station): StationArt {
       const cells: ModuleCell[] = [{ x: 0, y: 0, type: 'hull' }];
       const types: ModuleType[] = ['hull', 'thruster', 'blaster', 'cargo'];
       for (let k = 0; k < 2; k++) cells.push({ x: k % 2 ? 0 : 1, y: k % 2 ? 1 : 0, type: types[Math.floor(rnd() * types.length)] });
-      const sp = shipSprite(cells, 'derelict', Math.floor(hx));
+      const sp = shipSpriteOnce(cells, 'derelict', Math.floor(hx));
       g.save();
       g.translate(hx, hy);
       g.rotate(a + 1.2);
       g.globalAlpha = 0.95;
       g.drawImage(sp.base, sp.ox * 0.7, sp.oy * 0.7, sp.w * 0.7, sp.h * 0.7);
       g.restore();
+      freeShipSprite(sp);
     }
   }
 
@@ -458,6 +463,8 @@ function gallows(st: Station): StationArt {
   // The dead moonlet.
   const moon = renderStone(R * 0.72, stoneShape(31, 12, 0.88, 1.05), 1313, 'moon', SPX);
   g.drawImage(moon.cv, -moon.size / 2, -moon.size / 2, moon.size, moon.size);
+  freeCanvas(moon.cv);
+  freeCanvas(moon.glow);
 
   // Welded-on hull sections.
   const chunks: [number, number, number, ModuleCell[]][] = [
@@ -466,7 +473,7 @@ function gallows(st: Station): StationArt {
     [R * 0.12, R * 0.34, 2.1, [{ x: 0, y: 0, type: 'hull' }, { x: 1, y: 0, type: 'shield' }, { x: -1, y: 0, type: 'armor' }]],
   ];
   chunks.forEach(([x, y, rot, cells], i) => {
-    const sp = shipSprite(cells, 'reavers', 500 + i);
+    const sp = shipSpriteOnce(cells, 'reavers', 500 + i);
     g.save();
     g.translate(x, y);
     g.rotate(rot);
@@ -477,6 +484,7 @@ function gallows(st: Station): StationArt {
     e.drawImage(sp.emissive, sp.ox, sp.oy, sp.w, sp.h);
     e.restore();
     g.restore();
+    freeShipSprite(sp);
   });
 
   // Hangar mouths carved into the rock.

@@ -109,7 +109,7 @@ export const MODULES: Record<ModuleType, ModuleDef> = {
   miner: {
     type: 'miner',
     name: 'Mining Laser',
-    desc: 'Cuts ore from asteroids and scrap from wrecks. Hold right mouse.',
+    desc: 'Cuts ore from asteroids and scrap from wrecks. {mineHow}',
     color: '#2f7a5a',
     accent: '#7dffb2',
     hp: 25,

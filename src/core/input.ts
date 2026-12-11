@@ -1,4 +1,9 @@
-/** Keyboard + mouse state. `pressed`/`clicked` are edge-triggered and cleared at the end of each frame. */
+/**
+ * Keyboard + mouse state. `pressed`/`clicked` are edge-triggered and cleared at the end of each frame.
+ * Mouse state comes from pointer events with pointerType 'mouse' only, so taps on a touchscreen
+ * (and the fake mouse events browsers synthesise after them) never count as clicks. Touch is
+ * handled separately by ui/touch.ts.
+ */
 export class Input {
   private keys = new Set<string>();
   private pressed = new Set<string>();
@@ -6,30 +11,44 @@ export class Input {
   mouseDown = [false, false, false];
   mouseClicked = [false, false, false];
   wheel = 0;
+  /** Called when the player uses the keyboard or a real mouse (to leave touch mode). */
+  onDesktopInput: (() => void) | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
       if (!this.keys.has(e.code)) this.pressed.add(e.code);
       this.keys.add(e.code);
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+      this.onDesktopInput?.();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.mouseDown = [false, false, false];
     });
-    window.addEventListener('mousemove', (e) => {
+    let lastX = 0;
+    let lastY = 0;
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
+      // Ignore sub-pixel jitter; a real hand on a real mouse moves further than that.
+      if (Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY) > 3) this.onDesktopInput?.();
+      lastX = e.clientX;
+      lastY = e.clientY;
+      // Chorded buttons (pressing right while left is held) arrive as pointermove, not pointerdown.
+      this.applyButtons(e.buttons, e.target === canvas);
     });
-    // Only clicks that land on the canvas (not on UI panels) count as game input.
-    canvas.addEventListener('mousedown', (e) => {
-      if (e.button > 2) return;
-      this.mouseDown[e.button] = true;
-      this.mouseClicked[e.button] = true;
+    // Only presses that land on the canvas (not on UI panels) count as game input.
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      this.mouse.x = e.clientX;
+      this.mouse.y = e.clientY;
+      this.applyButtons(e.buttons, true);
+      this.onDesktopInput?.();
     });
-    window.addEventListener('mouseup', (e) => {
-      if (e.button <= 2) this.mouseDown[e.button] = false;
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType === 'mouse') this.applyButtons(e.buttons, false);
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener(
@@ -40,6 +59,26 @@ export class Input {
       },
       { passive: false },
     );
+  }
+
+  /** Sync button state from a PointerEvent.buttons bitmask (1 left, 2 right, 4 middle). */
+  private applyButtons(buttons: number, onCanvas: boolean): void {
+    const map: [number, number][] = [
+      [1, 0],
+      [4, 1],
+      [2, 2],
+    ];
+    for (const [bit, idx] of map) {
+      const down = (buttons & bit) !== 0;
+      if (down && !this.mouseDown[idx]) {
+        if (onCanvas) {
+          this.mouseDown[idx] = true;
+          this.mouseClicked[idx] = true;
+        }
+      } else if (!down && this.mouseDown[idx]) {
+        this.mouseDown[idx] = false;
+      }
+    }
   }
 
   down(...codes: string[]): boolean {

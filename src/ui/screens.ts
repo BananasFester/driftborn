@@ -3,19 +3,8 @@ import type { Game } from '../game/game';
 import { MODULES } from '../game/modules';
 import type { Station } from '../game/entities';
 import { CARGO_RESOURCES, FactionId, RESOURCE_INFO } from '../game/types';
+import { controlsHtml, hints, isIPhone, isStandalone } from './controls';
 import { bar, esc } from './html';
-
-const CONTROLS = `
-  <div class="controls">
-    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly</div>
-    <div><kbd>Left Mouse</kbd> fire weapons</div>
-    <div><kbd>Right Mouse</kbd> mining laser</div>
-    <div><kbd>B</kbd> build your ship</div>
-    <div><kbd>E</kbd> dock at stations</div>
-    <div><kbd>J</kbd> journal and standings</div>
-    <div><kbd>Wheel</kbd> zoom</div>
-    <div><kbd>Esc</kbd> pause / close</div>
-  </div>`;
 
 export function titleHtml(hasSave: boolean, confirmNew: boolean): string {
   return `
@@ -26,8 +15,9 @@ export function titleHtml(hasSave: boolean, confirmNew: boolean): string {
         ${hasSave ? '<button class="btn primary" data-action="continue">Continue</button>' : ''}
         <button class="btn ${hasSave ? '' : 'primary'}" data-action="new">${confirmNew ? 'Overwrite save and start over?' : 'New Game'}</button>
       </div>
-      ${CONTROLS}
+      ${controlsHtml()}
       <div class="dim small">Progress saves when you dock and when you finish a quest.</div>
+      ${isIPhone && !isStandalone() ? '<div class="tip small">For fullscreen, tap <b>Share</b> then <b>Add to Home Screen</b>, and launch Driftborn from there.</div>' : ''}
     </div>`;
 }
 
@@ -40,7 +30,7 @@ export function pauseHtml(): string {
         <button class="btn" data-action="journal">Journal</button>
         <button class="btn" data-action="quit">Save and quit to title</button>
       </div>
-      ${CONTROLS}
+      ${controlsHtml()}
     </div>`;
 }
 
@@ -76,7 +66,7 @@ export function journalHtml(game: Game): string {
         .map((_, i) => `<li class="${q.objectiveDone(def, state, i) ? 'done' : ''}">${esc(q.objectiveText(def, state, i))}</li>`)
         .join('');
       return `<div class="quest"><div class="q-title ${def.arc}">${esc(def.title)} <span class="dim small">· from ${esc(def.giver)}</span></div>
-        <p>${esc(def.summary)}</p><ul>${objs}</ul></div>`;
+        <p>${esc(hints(def.summary)).replace(/\[([^\]]+)\]/g, '<kbd>$1</kbd>')}</p><ul>${objs}</ul></div>`;
     })
     .join('');
   const done = q
@@ -135,7 +125,7 @@ export function stationHtml(game: Game, st: Station): string {
       const owned = game.unlocked.has(o.type);
       const price = buyPrice(game, st, o.price);
       return `<div class="trade-row bp">
-        <span>${esc(MODULES[o.type].name)}</span><span class="dim small">${esc(MODULES[o.type].desc)}</span>
+        <span>${esc(MODULES[o.type].name)}</span><span class="dim small">${esc(hints(MODULES[o.type].desc))}</span>
         ${owned ? '<span class="pos">Owned</span>' : `<button class="btn small" data-action="buy" data-arg="${o.type}" ${game.cargo.credits >= price ? '' : 'disabled'}>${price} cr</button>`}
       </div>`;
     })

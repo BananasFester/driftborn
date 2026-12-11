@@ -2,12 +2,13 @@ import { CELL } from '../game/constants';
 import type { Rock } from '../game/entities';
 import type { ModuleCell } from '../game/ship';
 import type { ModuleType } from '../game/types';
+import { ART_SCALE, coarse, freeCanvas } from '../core/platform';
 import { drawGlow } from './glow';
 import { fbm, hex, makeCanvas, mix, prng, ramp, ridged, vnoise, type RGB } from './noise';
-import { shipSprite } from './shipArt';
+import { freeShipSprite, shipSpriteOnce } from './shipArt';
 
-/** Rock sprite pixels per world unit. */
-const RPX = 2.5;
+/** Rock sprite pixels per world unit (lower on phones, see core/platform). */
+const RPX = 2.5 * ART_SCALE;
 /** Fixed light direction in sprite space (upper-left, towards the viewer). */
 const L = (() => {
   const v = [-0.55, -0.65, 0.52];
@@ -22,15 +23,59 @@ interface RockSprite {
 }
 
 const cache = new Map<number, RockSprite>();
+const CACHE_MAX = coarse ? 150 : 400;
 
-export function rockSprite(rock: Rock): RockSprite {
-  let s = cache.get(rock.id);
-  if (!s) {
-    s = rock.kind === 'wreck' ? wreckSprite(rock) : stoneSprite(rock);
-    cache.set(rock.id, s);
-    if (cache.size > 400) cache.delete(cache.keys().next().value as number);
+/**
+ * Sprite generation is the slow part of drawing rocks (tens of milliseconds each), so it's
+ * rationed: at most one new sprite per frame, and rocks still waiting get a quick stand-in shape.
+ * prefetchRocks spends spare frames on rocks just off screen, so stand-ins are rarely seen.
+ */
+let budget = 0;
+
+/** Called once per rendered frame. */
+export function artFrame(): void {
+  budget = 1;
+}
+
+function rockSprite(rock: Rock, force = false): RockSprite | null {
+  const hit = cache.get(rock.id);
+  if (hit) {
+    // Least recently drawn goes first when the cache is full.
+    cache.delete(rock.id);
+    cache.set(rock.id, hit);
+    return hit;
+  }
+  if (budget <= 0 && !force) return null;
+  budget--;
+  const s = rock.kind === 'wreck' ? wreckSprite(rock) : stoneSprite(rock);
+  cache.set(rock.id, s);
+  if (cache.size > CACHE_MAX) {
+    const oldest = cache.keys().next().value as number;
+    const old = cache.get(oldest)!;
+    freeCanvas(old.cv);
+    freeCanvas(old.glow);
+    cache.delete(oldest);
   }
   return s;
+}
+
+/** Use a spare generation slot on the nearest rock that will scroll into view soon. */
+export function prefetchRocks(rocks: Rock[], x0: number, y0: number, x1: number, y1: number, margin: number): void {
+  if (budget <= 0) return;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  let best: Rock | null = null;
+  let bd = Infinity;
+  for (const r of rocks) {
+    const { x, y } = r.pos;
+    if (x < x0 - margin || x > x1 + margin || y < y0 - margin || y > y1 + margin || cache.has(r.id)) continue;
+    const d = (x - cx) ** 2 + (y - cy) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = r;
+    }
+  }
+  if (best) rockSprite(best);
 }
 
 function stoneSprite(rock: Rock): RockSprite {
@@ -240,7 +285,7 @@ function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: num
   gl.rotate(a);
   gl.fillStyle = 'rgba(90,220,255,0.55)';
   gl.shadowColor = '#5fe8ff';
-  gl.shadowBlur = 14;
+  gl.shadowBlur = 14 * ART_SCALE;
   gl.beginPath();
   gl.moveTo(0, -wid * 0.5);
   gl.lineTo(sh, -wid * 0.4);
@@ -271,7 +316,7 @@ function wreckSprite(rock: Rock): RockSprite {
     taken.add(`${x},${y}`);
     cells.push({ x, y, type: WRECK_PARTS[Math.floor(rnd() * WRECK_PARTS.length)] });
   }
-  const ship = shipSprite(cells, rock.infested ? 'rust' : 'derelict', rock.id);
+  const ship = shipSpriteOnce(cells, rock.infested ? 'rust' : 'derelict', rock.id);
   const size = Math.max(ship.w, ship.h) + 10;
   const S = Math.ceil(size * RPX);
   const [cv, g] = makeCanvas(S, S);
@@ -372,7 +417,7 @@ function wreckSprite(rock: Rock): RockSprite {
     const y = ec.y * CELL + (rnd() - 0.5) * CELL;
     gg.fillStyle = rnd() < 0.5 ? 'rgba(255,120,40,0.9)' : 'rgba(255,190,90,0.8)';
     gg.shadowColor = '#ff7a2a';
-    gg.shadowBlur = 8;
+    gg.shadowBlur = 8 * ART_SCALE;
     gg.beginPath();
     gg.arc(x, y, 0.5 + rnd() * 0.6, 0, Math.PI * 2);
     gg.fill();
@@ -381,11 +426,16 @@ function wreckSprite(rock: Rock): RockSprite {
   gg.setTransform(1, 0, 0, 1, 0, 0);
   gg.globalCompositeOperation = 'destination-in';
   gg.drawImage(cv, 0, 0);
+  freeShipSprite(ship);
   return { cv, glow: gc, size };
 }
 
 export function drawRockArt(ctx: CanvasRenderingContext2D, rock: Rock, time: number): void {
   const s = rockSprite(rock);
+  if (!s) {
+    standIn(ctx, rock);
+    return;
+  }
   const k = rock.radius / rock.baseRadius;
   const size = s.size * k;
   ctx.save();
@@ -408,5 +458,30 @@ export function drawRockArt(ctx: CanvasRenderingContext2D, rock: Rock, time: num
     drawGlow(ctx, '#d39bff', 0, 0, 18 + p * 10, 0.5 + p * 0.4, 0.6);
   }
   ctx.globalCompositeOperation = prev;
+  ctx.restore();
+}
+
+/** A plain shaded outline, shown for the frame or two before a rock's real sprite exists. */
+function standIn(ctx: CanvasRenderingContext2D, rock: Rock): void {
+  const n = rock.shape.length;
+  const k = rock.radius / rock.baseRadius;
+  ctx.save();
+  ctx.translate(rock.pos.x, rock.pos.y);
+  ctx.rotate(rock.angle);
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const r = rock.baseRadius * k * (rock.kind === 'wreck' ? 0.75 : rock.shape[i]);
+    if (i) ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    else ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
+  const R = rock.radius;
+  const g = ctx.createRadialGradient(-R * 0.35, -R * 0.4, R * 0.1, 0, 0, R * 1.1);
+  const [hi, lo] = rock.kind === 'crystal' ? ['#5a6b8c', '#141a2a'] : rock.kind === 'wreck' ? ['#4a4c52', '#121316'] : ['#6b5f52', '#17130f'];
+  g.addColorStop(0, hi);
+  g.addColorStop(1, lo);
+  ctx.fillStyle = g;
+  ctx.fill();
   ctx.restore();
 }

@@ -25,7 +25,8 @@ export const ACT1_QUESTS: QuestDef[] = [
     intro: [
       { speaker: MOTH, text: '...reboot complete. Good morning, Captain. Or evening. The chronometer did not survive.' },
       { speaker: MOTH, text: 'Our ship, the Lantern, is now mostly a debris field. You are sitting in the part that is not.' },
-      { speaker: MOTH, text: 'Life support is holding. The mining laser still works. Point at that wreckage and hold [Right Mouse] to cut it down for scrap.' },
+      { speaker: MOTH, text: 'Life support is holding. The mining laser still works.' },
+      { speaker: MOTH, text: '{mineIntro}' },
     ],
     outro: [{ speaker: MOTH, text: 'Excellent. Scrap is the universal language out here. Now let us teach this hull to walk.' }],
     next: ['m2_thrusters'],
@@ -38,11 +39,11 @@ export const ACT1_QUESTS: QuestDef[] = [
     summary: 'Maneuvering jets will not get us anywhere. Fit real thrusters.',
     objectives: [{ kind: 'build', module: 'thruster', amount: 2 }],
     intro: [
-      { speaker: MOTH, text: 'Press [B] to open construction. New modules must attach to the existing frame.' },
+      { speaker: MOTH, text: '{buildIntro}' },
       { speaker: MOTH, text: 'Fit two thrusters. They push the ship forward, so mount them toward the stern if you have a sense of style.' },
     ],
     outro: [
-      { speaker: MOTH, text: 'We have propulsion! [W] to thrust, [A]/[D] to turn. Try not to fly into anything.' },
+      { speaker: MOTH, text: '{fly}' },
       { speaker: MOTH, text: 'Try harder than that.' },
     ],
     next: ['m3_arms'],
@@ -71,7 +72,7 @@ export const ACT1_QUESTS: QuestDef[] = [
     objectives: [{ kind: 'kill', faction: 'reavers', amount: 2 }],
     intro: [
       { speaker: MOTH, text: 'Two contacts, closing fast. Ashen Reaver colors. They want what is left of us.' },
-      { speaker: MOTH, text: 'Hold [Left Mouse] to fire. The turret tracks your cursor.' },
+      { speaker: MOTH, text: '{fire}' },
     ],
     setup: (g, st) => {
       const remaining = 2 - st.progress[0];
@@ -94,7 +95,7 @@ export const ACT1_QUESTS: QuestDef[] = [
     title: 'Signal in the Dark',
     arc: 'main',
     giver: MOTH,
-    summary: 'Follow the beacon to Haven Outpost. Press [E] near the station to dock.',
+    summary: 'Follow the beacon to Haven Outpost. {dock} near the station to dock.',
     objectives: [{ kind: 'dock', station: 'haven' }],
     outro: [
       { speaker: ILSA, text: 'Well, look what drifted in. You\'re flying a coffin with a laser on it.' },

@@ -2,6 +2,7 @@ import { CELL } from '../game/constants';
 import { MODULES } from '../game/modules';
 import type { ModuleCell, PlacedModule } from '../game/ship';
 import type { FactionId, ModuleType } from '../game/types';
+import { ART_SCALE, coarse, freeCanvas } from '../core/platform';
 import { drawGlow } from './glow';
 import { fbm, hash2, hashStr, hex, makeCanvas, mix, prng, rgb, shade, type RGB } from './noise';
 
@@ -11,8 +12,10 @@ import { fbm, hash2, hashStr, hex, makeCanvas, mix, prng, rgb, shade, type RGB }
  * engine flames, nav lights and damage are drawn live on top.
  */
 
-/** Sprite pixels per world unit. */
-export const PX = 3;
+/** Sprite pixels per world unit (lower on phones, see core/platform). */
+export const PX = 3 * ART_SCALE;
+/** Converts sprite pixels back to desktop-resolution pixels, so per-pixel noise keeps its scale. */
+const Q = 3 / PX;
 const H = CELL / 2;
 /** Room around the grid for engine bells, prongs and the outline. */
 const MARGIN = 16;
@@ -119,9 +122,13 @@ export interface ShipSprite {
 }
 
 const cache = new Map<string, ShipSprite>();
+const CACHE_MAX = coarse ? 40 : 80;
+
+const keyOf = (cells: ModuleCell[], style: ArtStyle, seedSalt: number) =>
+  `${style}|${seedSalt}|${cells.map((c) => `${c.x},${c.y},${c.type}`).sort().join(';')}`;
 
 export function shipSprite(cells: ModuleCell[], style: ArtStyle, seedSalt = 0): ShipSprite {
-  const key = `${style}|${seedSalt}|${cells.map((c) => `${c.x},${c.y},${c.type}`).sort().join(';')}`;
+  const key = keyOf(cells, style, seedSalt);
   const hit = cache.get(key);
   if (hit) {
     cache.delete(key);
@@ -130,8 +137,26 @@ export function shipSprite(cells: ModuleCell[], style: ArtStyle, seedSalt = 0): 
   }
   const s = generate(cells, style, hashStr(key));
   cache.set(key, s);
-  if (cache.size > 80) cache.delete(cache.keys().next().value as string);
+  if (cache.size > CACHE_MAX) {
+    const oldest = cache.keys().next().value as string;
+    freeShipSprite(cache.get(oldest)!);
+    cache.delete(oldest);
+  }
   return s;
+}
+
+/**
+ * The same art as shipSprite, but not cached: for one-off use when baking a larger sprite
+ * (wrecks, stations). Call freeShipSprite once its pixels have been copied.
+ */
+export function shipSpriteOnce(cells: ModuleCell[], style: ArtStyle, seedSalt = 0): ShipSprite {
+  return generate(cells, style, hashStr(keyOf(cells, style, seedSalt)));
+}
+
+export function freeShipSprite(s: ShipSprite): void {
+  freeCanvas(s.base);
+  freeCanvas(s.emissive);
+  freeCanvas(s.damage);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -489,12 +514,14 @@ function weather(cv: HTMLCanvasElement, pal: Palette, seed: number): void {
     if (d[i + 3] === 0) continue;
     const x = p % W;
     const y = (p / W) | 0;
-    const grime = fbm(x * 0.035, y * 0.035, 3, seed);
-    const streak = fbm(x * 0.012, y * 0.09, 2, seed + 9);
+    const wx = x * Q;
+    const wy = y * Q;
+    const grime = fbm(wx * 0.035, wy * 0.035, 3, seed);
+    const streak = fbm(wx * 0.012, wy * 0.09, 2, seed + 9);
     let k = 0.78 + grime * 0.32 + (streak - 0.5) * 0.12 + (hash2(x, y, seed) - 0.5) * 0.07;
     let r = d[i] * k, gg = d[i + 1] * k, b = d[i + 2] * k;
     if (pal.corroded) {
-      const c = fbm(x * 0.022 + 40, y * 0.022, 4, seed + 3);
+      const c = fbm(wx * 0.022 + 40, wy * 0.022, 4, seed + 3);
       if (c > 0.52) {
         const t = Math.min(1, (c - 0.52) * 5);
         const col = hash2(x >> 1, y >> 1, seed + 5) < 0.25 ? rust2 : rust;

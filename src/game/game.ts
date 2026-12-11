@@ -1,10 +1,11 @@
 import { Camera } from '../core/camera';
 import { Input } from '../core/input';
 import { rng } from '../core/rng';
-import { Vec, add, clamp, dist, dot, fromAngle, len, norm, rayCircle, scale, sub } from '../core/vec';
+import { Vec, add, clamp, dist, dot, fromAngle, len, norm, rayCircle, scale, sub, wrapAngle } from '../core/vec';
 import { render } from '../render/renderer';
 import { ACT1_QUESTS } from '../story/act1';
 import { QuestManager } from '../story/quests';
+import { TouchControls } from '../ui/touch';
 import { UI } from '../ui/ui';
 import { updateAI } from './ai';
 import { fireWeapons, updateProjectiles, updateStationGuns } from './combat';
@@ -34,6 +35,7 @@ export class Game {
   readonly rep = new Reputation();
   readonly quests: QuestManager;
   readonly ui: UI;
+  readonly touch: TouchControls;
   private spawner = new Spawner();
 
   ships: Ship[] = [];
@@ -56,6 +58,7 @@ export class Game {
   started = false;
 
   private mineAccum = 0;
+  private mineLock: Rock | null = null;
   private warnAt: Record<string, number> = {};
   private deathTimer = 0;
 
@@ -65,6 +68,8 @@ export class Game {
     this.input = new Input(canvas);
     this.quests = new QuestManager(this, ACT1_QUESTS);
     this.ui = new UI(this);
+    this.touch = new TouchControls(this, canvas);
+    this.input.onDesktopInput = () => this.touch.setActive(false);
     this.bus.on((e) => this.quests.handle(e));
     this.rep.onChange = (faction, value) => this.bus.emit({ type: 'repChanged', faction, value });
     window.addEventListener('resize', () => this.resize());
@@ -73,7 +78,8 @@ export class Game {
   }
 
   resize(): void {
-    this.dpr = window.devicePixelRatio || 1;
+    // Phones report 3x; 2x looks the same at arm's length and fills far fewer pixels.
+    this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.camera.w = window.innerWidth;
     this.camera.h = window.innerHeight;
     this.canvas.width = Math.floor(this.camera.w * this.dpr);
@@ -96,15 +102,20 @@ export class Game {
     this.dockedAt = null;
     this.lastStation = null;
     this.mineAccum = 0;
+    this.mineLock = null;
     this.rep.reset();
     this.quests.reset();
     this.ui.dialogue.clear();
     buildSector(this);
   }
 
-  /** Frame roughly 1150 world units across, so wide screens get bigger ships, not more space. */
+  /** Scale with the screen diagonal, so big screens get bigger ships rather than more space. */
   defaultZoom(): number {
-    return clamp(this.camera.w / 1150, 1.1, 2.0);
+    return clamp(Math.hypot(this.camera.w, this.camera.h) / 1200, 0.7, 2.0);
+  }
+
+  zoomBy(f: number): void {
+    this.camera.zoom = clamp(this.camera.zoom * f, 0.45, 3);
   }
 
   newGame(): void {
@@ -166,7 +177,7 @@ export class Game {
   }
 
   get paused(): boolean {
-    return this.panel !== 'none' || this.ui.dialogue.active;
+    return this.panel !== 'none' || this.ui.dialogue.active || this.touch.blocking;
   }
 
   // ---------------------------------------------------------------- frame
@@ -176,6 +187,7 @@ export class Game {
     if (this.started && !this.paused) this.update(dt);
     if (this.panel === 'build') this.ui.build.update();
     this.ui.update();
+    this.touch.update();
     render(this, dt);
     this.input.endFrame();
   }
@@ -193,7 +205,7 @@ export class Game {
         else if (i.wasPressed('KeyJ')) this.ui.show('journal');
         else if (i.wasPressed('KeyE')) this.tryDock();
         else if (i.wasPressed('Escape', 'KeyP')) this.ui.show('pause');
-        if (i.wheel) this.camera.zoom = clamp(this.camera.zoom * (1 - i.wheel * 0.1), 0.45, 3);
+        if (i.wheel) this.zoomBy(1 - i.wheel * 0.1);
         break;
       case 'build':
         if (i.wasPressed('Escape', 'KeyB')) this.ui.build.exit();
@@ -284,14 +296,105 @@ export class Game {
     const i = this.input;
     p.control.thrust = (i.down('KeyW', 'ArrowUp') ? 1 : 0) - (i.down('KeyS', 'ArrowDown') ? 1 : 0);
     p.control.turn = (i.down('KeyD', 'ArrowRight') ? 1 : 0) - (i.down('KeyA', 'ArrowLeft') ? 1 : 0);
+    if (this.touch.active) {
+      this.controlTouch(dt);
+      return;
+    }
     const aim = this.camera.toWorld(i.mouse);
     p.aim = aim;
     p.aimAt = this.time;
-    if (i.mouseDown[0]) {
-      if (p.modules.some((m) => MODULES[m.type].weapon)) fireWeapons(this, p, aim);
-      else this.warn('noweapon', 'No weapons fitted.', '#ff9a5e', 4);
-    }
+    if (i.mouseDown[0]) this.fire(aim);
     if (i.mouseDown[2]) this.playerMine(dt, aim);
+  }
+
+  private fire(at: Vec): void {
+    if (this.player.modules.some((m) => MODULES[m.type].weapon)) fireWeapons(this, this.player, at);
+    else this.warn('noweapon', 'No weapons fitted.', '#ff9a5e', 4);
+  }
+
+  /**
+   * Twin-stick: the left stick says where to go (the ship turns to face it and thrusts as it lines
+   * up), the right stick says where to shoot, with a light lock-on. MINE locks onto the nearest rock.
+   */
+  private controlTouch(dt: number): void {
+    const p = this.player;
+    const { move, aim } = this.touch;
+    if (move.mag > 0) {
+      const diff = wrapAngle(Math.atan2(move.y, move.x) - p.angle);
+      p.control.turn = clamp(diff * 3, -1, 1);
+      const align = Math.max(0, Math.cos(diff));
+      p.control.thrust = move.mag * align * align;
+    }
+    this.touch.lock = null;
+    if (aim.mag > 0.25) {
+      const target = this.assistedAim(Math.atan2(aim.y, aim.x));
+      p.aim = target;
+      p.aimAt = this.time;
+      this.fire(target);
+    }
+    if (this.touch.mineHeld) {
+      const rock = this.mineTarget();
+      if (!p.modules.some((m) => m.type === 'miner')) {
+        this.playerMine(dt, p.pos);
+      } else if (rock) {
+        this.playerMine(dt, rock.pos);
+      } else {
+        this.mineLock = null;
+        this.warn('minerange', 'Nothing in mining range. Fly closer to a rock or wreck.', '#ff9a5e', 4);
+      }
+    } else {
+      this.mineLock = null;
+    }
+  }
+
+  /** Aim along the stick, snapping to (and leading) a hostile close to that line. */
+  private assistedAim(dir: number): Vec {
+    const p = this.player;
+    const range = p.stats.weaponRange || 600;
+    let best: Ship | null = null;
+    let bestScore = Infinity;
+    for (const s of this.ships) {
+      if (s.dead || s.isPlayer || !this.rep.hostile('player', s.faction)) continue;
+      const d = dist(s.pos, p.pos);
+      if (d > range * 1.1) continue;
+      const off = Math.abs(wrapAngle(Math.atan2(s.pos.y - p.pos.y, s.pos.x - p.pos.x) - dir));
+      if (off > 0.42) continue;
+      const score = off + (d / range) * 0.25;
+      if (score < bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    if (!best) return add(p.pos, fromAngle(dir, range * 0.9));
+    this.touch.lock = { pos: best.pos, radius: best.stats.radius };
+    const weapons = p.modules.map((m) => MODULES[m.type].weapon).filter((w) => !!w);
+    const speed = weapons.length ? weapons.reduce((a, w) => a + w!.speed, 0) / weapons.length : 900;
+    const t = dist(best.pos, p.pos) / speed;
+    // Shots carry half the ship's velocity (see spawnProjectile), so lead by what's left.
+    return { x: best.pos.x + (best.vel.x - p.vel.x * 0.5) * t, y: best.pos.y + (best.vel.y - p.vel.y * 0.5) * t };
+  }
+
+  /** Keep mining the same rock while it lasts, otherwise pick the nearest one in reach. */
+  private mineTarget(): Rock | null {
+    const p = this.player;
+    const miner = p.modules.find((m) => m.type === 'miner');
+    if (!miner) return null;
+    // Measured from the laser itself, matching the raycast in playerMine.
+    const origin = p.moduleWorldPos(miner);
+    const reach = (r: Rock) => dist(r.pos, origin) - r.radius * 0.9;
+    const range = p.stats.miningRange * 0.97;
+    if (this.mineLock && !this.mineLock.dead && reach(this.mineLock) < range) return this.mineLock;
+    let best: Rock | null = null;
+    let bd = range;
+    for (const r of this.rocks) {
+      const d = reach(r);
+      if (d < bd) {
+        bd = d;
+        best = r;
+      }
+    }
+    this.mineLock = best;
+    return best;
   }
 
   private playerMine(dt: number, aim: Vec): void {
@@ -502,7 +605,7 @@ export class Game {
     return best;
   }
 
-  private tryDock(): void {
+  tryDock(): void {
     const st = this.nearestDockable();
     if (!st) return;
     if (this.rep.hostile('player', st.faction)) {
@@ -526,7 +629,7 @@ export class Game {
     return this.ships.some((s) => !s.dead && this.rep.hostile('player', s.faction) && dist(s.pos, this.player.pos) < radius);
   }
 
-  private tryBuild(): void {
+  tryBuild(): void {
     if (this.hostilesNear(BUILD_SAFE_RADIUS)) {
       this.msg('MOTH: Construction drones refuse to deploy with hostiles nearby.', '#ff9a5e');
       return;

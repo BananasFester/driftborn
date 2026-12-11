@@ -7,10 +7,11 @@ import type { Particle, Pickup } from '../game/entities';
 import type { Ship } from '../game/ship';
 import { RESOURCE_INFO } from '../game/types';
 import { drawGlow, smokeSprite } from './glow';
-import { drawRockArt } from './rockArt';
+import { artFrame, drawRockArt, prefetchRocks } from './rockArt';
 import { drawShipArt } from './shipArt';
 import { drawMotes, drawSpace, drawVignette } from './spaceArt';
 import { drawStationArt } from './stationArt';
+import { device } from '../ui/controls';
 
 let titleDrift = 0;
 
@@ -26,6 +27,7 @@ function drawBackground(game: Game, dt: number): void {
 }
 
 export function render(game: Game, dt: number): void {
+  artFrame();
   drawBackground(game, dt);
   if (!game.started) {
     drawVignette(game.ctx, game.camera.w, game.camera.h);
@@ -87,6 +89,7 @@ export function render(game: Game, dt: number): void {
   }
 
   for (const r of game.rocks) if (onScreen(r.pos.x, r.pos.y, r.radius * 1.4)) drawRockArt(ctx, r, time);
+  prefetchRocks(game.rocks, view.x0.x, view.x0.y, view.x1.x, view.x1.y, 500);
 
   // Smoke and tumbling debris sit under the ships.
   for (const pt of game.particles) {
@@ -116,6 +119,27 @@ export function render(game: Game, dt: number): void {
       ctx.fillStyle = color;
       ctx.fillRect(s.pos.x - w / 2, y, (w * s.hull) / s.stats.maxHull, 4);
     }
+  }
+
+  // Touch aim-assist lock.
+  const lock = game.touch.lock;
+  if (lock) {
+    const r = lock.radius + 12;
+    const pulse = 1 + Math.sin(time * 10) * 0.06;
+    ctx.save();
+    ctx.translate(lock.pos.x, lock.pos.y);
+    ctx.scale(pulse, pulse);
+    ctx.strokeStyle = 'rgba(255,138,107,0.9)';
+    ctx.lineWidth = 2 / camera.zoom;
+    const c = r * 0.35;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * r, sy * (r - c));
+      ctx.lineTo(sx * r, sy * r);
+      ctx.lineTo(sx * (r - c), sy * r);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   ctx.globalCompositeOperation = 'lighter';
@@ -440,8 +464,10 @@ function drawScreenOverlay(game: Game): void {
     ctx.globalAlpha = 1;
   }
 
+  game.touch.draw(ctx);
+
   // Crosshair
-  if (game.panel === 'none' && !player.dead) {
+  if (game.panel === 'none' && !player.dead && !device.touch) {
     const hasWeapon = player.modules.some((m) => MODULES[m.type].weapon);
     ctx.strokeStyle = hasWeapon ? 'rgba(255,138,107,0.9)' : 'rgba(125,255,178,0.9)';
     ctx.lineWidth = 1.5;

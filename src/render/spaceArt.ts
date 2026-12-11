@@ -1,4 +1,5 @@
 import type { Camera } from '../core/camera';
+import { coarse } from '../core/platform';
 import { fbm, hash2, hex, makeCanvas, mix, prng, ramp, ridged, rgb, type RGB } from './noise';
 
 /**
@@ -6,8 +7,10 @@ import { fbm, hash2, hex, makeCanvas, mix, prng, ramp, ridged, rgb, type RGB } f
  * distant bodies at deep parallax. Everything is generated once at startup.
  */
 
-const NEB = 512;
-const NEB_SCALE = 3.2;
+/** Nebula tile resolution. Phones get a smaller tile stretched over the same area (it's soft anyway). */
+const NEB = coarse ? 384 : 512;
+/** On-screen size of one nebula tile, in CSS pixels. */
+const NEB_SIZE = 512 * 3.2;
 const NEB_PARALLAX = 0.12;
 
 interface NebulaDef {
@@ -365,7 +368,7 @@ export function drawSpace(ctx: CanvasRenderingContext2D, cam: Camera, time: numb
   tiled(ctx, far.cv, STAR_TILE, -cam.pos.x * far.parallax, -cam.pos.y * far.parallax, w, h);
 
   // Nebulae, blended by where the camera is.
-  const size = NEB * NEB_SCALE;
+  const size = NEB_SIZE;
   const ox = -cam.pos.x * NEB_PARALLAX + w / 2;
   const oy = -cam.pos.y * NEB_PARALLAX + h / 2;
   ctx.imageSmoothingQuality = 'high';

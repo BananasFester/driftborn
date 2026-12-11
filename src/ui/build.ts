@@ -4,15 +4,28 @@ import { MODULES, MODULE_ORDER } from '../game/modules';
 import { canAttach, computeStats, isConnected } from '../game/ship';
 import { ALL_RESOURCES, Cost, ModuleType, RESOURCE_INFO, Resource, costText } from '../game/types';
 import { drawShipArt } from '../render/shipArt';
+import { device, hints } from './controls';
 import { esc } from './html';
 
-const SCALE = 2.4;
-const SIDEBAR = 340;
+/** Largest on-screen cell size, in CSS pixels. */
+const MAX_CELL = 48;
+
+interface View {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
 
 /** Construction mode: a paused, top-down blueprint view of the player's ship. */
 export class BuildUI {
   selected: ModuleType = 'hull';
   private hover: { x: number; y: number } | null = null;
+  /** Touch: the last tapped cell, and a module waiting for a second tap to be removed. */
+  private touchSel: { x: number; y: number } | null = null;
+  private pendingRemove: { x: number; y: number } | null = null;
+  /** The cropped grid area on small screens. It only grows, so cells don't slide under the finger. */
+  private crop: View | null = null;
   private game: Game;
 
   constructor(game: Game) {
@@ -20,6 +33,7 @@ export class BuildUI {
   }
 
   enter(): void {
+    this.touchSel = this.pendingRemove = this.crop = null;
     if (!this.game.unlocked.has(this.selected)) this.selected = 'hull';
     this.game.ui.show('build');
   }
@@ -33,20 +47,92 @@ export class BuildUI {
     this.game.ui.renderPanel();
   }
 
-  private origin() {
+  /**
+   * Where the grid sits on screen. The free area is the canvas minus the sidebar. If the whole
+   * 11x11 grid would make cells too small to tap, only the ship plus a margin is shown: two cells
+   * at first, growing when a module is fitted at the edge so there's always a free ring to build on.
+   */
+  private origin(): { cx: number; cy: number; cs: number; v: View; full: boolean } {
     const { w, h } = this.game.camera;
-    return { cx: Math.round((w - SIDEBAR) / 2), cy: Math.round(h / 2), cs: CELL * SCALE };
+    let ax1 = w;
+    let ay1 = h;
+    const panel = document.querySelector<HTMLElement>('.build-panel');
+    if (panel) {
+      const r = panel.getBoundingClientRect();
+      if (r.width < w * 0.8) ax1 = r.left;
+      else ay1 = r.top;
+    }
+    const n = GRID_LIMIT * 2 + 1;
+    const fullCs = Math.min((ax1 - 160) / n, (ay1 - 50) / n);
+    let v: View = { x0: -GRID_LIMIT, x1: GRID_LIMIT, y0: -GRID_LIMIT, y1: GRID_LIMIT };
+    const full = fullCs >= 38;
+    if (!full) {
+      const cells = this.game.player.cells;
+      const minX = Math.min(...cells.map((c) => c.x));
+      const maxX = Math.max(...cells.map((c) => c.x));
+      const minY = Math.min(...cells.map((c) => c.y));
+      const maxY = Math.max(...cells.map((c) => c.y));
+      const c = this.crop ?? { x0: minX - 2, x1: maxX + 2, y0: minY - 2, y1: maxY + 2 };
+      if (minX - 1 < c.x0) c.x0 = minX - 2;
+      if (maxX + 1 > c.x1) c.x1 = maxX + 2;
+      if (minY - 1 < c.y0) c.y0 = minY - 2;
+      if (maxY + 1 > c.y1) c.y1 = maxY + 2;
+      this.crop = c;
+      v = {
+        x0: Math.max(-GRID_LIMIT, c.x0),
+        x1: Math.min(GRID_LIMIT, c.x1),
+        y0: Math.max(-GRID_LIMIT, c.y0),
+        y1: Math.min(GRID_LIMIT, c.y1),
+      };
+    }
+    const cols = v.x1 - v.x0 + 1;
+    const rows = v.y1 - v.y0 + 1;
+    const cs = Math.floor(Math.max(16, Math.min(MAX_CELL, (ax1 - (full ? 160 : 24)) / cols, (ay1 - (full ? 50 : 64)) / rows)));
+    const cx = Math.round(ax1 / 2 - ((v.x0 + v.x1) / 2) * cs);
+    const cy = Math.round(ay1 / 2 + (full ? 0 : 10) - ((v.y0 + v.y1) / 2) * cs);
+    return { cx, cy, cs, v, full };
+  }
+
+  private cellAt(px: number, py: number): { x: number; y: number } | null {
+    const { cx, cy, cs, v } = this.origin();
+    const x = Math.round((px - cx) / cs);
+    const y = Math.round((py - cy) / cs);
+    return x >= v.x0 && x <= v.x1 && y >= v.y0 && y <= v.y1 ? { x, y } : null;
   }
 
   update(): void {
     const { input } = this.game;
-    const { cx, cy, cs } = this.origin();
-    const x = Math.round((input.mouse.x - cx) / cs);
-    const y = Math.round((input.mouse.y - cy) / cs);
-    this.hover = Math.abs(x) <= GRID_LIMIT && Math.abs(y) <= GRID_LIMIT && input.mouse.x < this.game.camera.w - SIDEBAR ? { x, y } : null;
+    if (device.touch) {
+      this.hover = this.touchSel;
+      return;
+    }
+    this.hover = this.cellAt(input.mouse.x, input.mouse.y);
     if (!this.hover) return;
     if (input.mouseClicked[0]) this.place(this.hover.x, this.hover.y);
     else if (input.mouseClicked[2]) this.remove(this.hover.x, this.hover.y);
+  }
+
+  /** Touch: tap a free cell to fit the selected module; tap a module twice to remove it. */
+  tap(px: number, py: number): void {
+    const cell = this.cellAt(px, py);
+    if (!cell) {
+      this.touchSel = this.pendingRemove = null;
+      return;
+    }
+    const { x, y } = cell;
+    this.touchSel = cell;
+    if (this.game.player.moduleAt(x, y)) {
+      if (this.pendingRemove?.x === x && this.pendingRemove.y === y) {
+        this.remove(x, y);
+        this.pendingRemove = this.touchSel = null;
+      } else {
+        this.pendingRemove = cell;
+      }
+      return;
+    }
+    this.pendingRemove = null;
+    // Clear the selection on success so the new module doesn't immediately offer to be removed.
+    if (this.place(x, y)) this.touchSel = null;
   }
 
   private placeCheck(x: number, y: number): string | null {
@@ -60,19 +146,20 @@ export class BuildUI {
     return '';
   }
 
-  private place(x: number, y: number): void {
+  private place(x: number, y: number): boolean {
     const g = this.game;
     const reason = this.placeCheck(x, y);
-    if (reason === null) return;
+    if (reason === null) return false;
     if (reason) {
       g.msg(reason, '#ff9a5e');
-      return;
+      return false;
     }
     const def = MODULES[this.selected];
     g.pay(def.cost);
     g.player.setModules([...g.player.cells, { x, y, type: this.selected }]);
     g.bus.emit({ type: 'built', module: this.selected });
     g.ui.renderPanel();
+    return true;
   }
 
   private refund(cost: Cost): Cost {
@@ -112,15 +199,16 @@ export class BuildUI {
 
   render(ctx: CanvasRenderingContext2D): void {
     const g = this.game;
-    const { cx, cy, cs } = this.origin();
+    const { cx, cy, cs, v, full } = this.origin();
+    const k = cs / CELL;
     ctx.setTransform(g.dpr, 0, 0, g.dpr, 0, 0);
     ctx.fillStyle = 'rgba(4,8,14,0.82)';
     ctx.fillRect(0, 0, g.camera.w, g.camera.h);
 
     const cells = g.player.cells;
     // Grid
-    for (let gx = -GRID_LIMIT; gx <= GRID_LIMIT; gx++) {
-      for (let gy = -GRID_LIMIT; gy <= GRID_LIMIT; gy++) {
+    for (let gx = v.x0; gx <= v.x1; gx++) {
+      for (let gy = v.y0; gy <= v.y1; gy++) {
         const sx = cx + gx * cs - cs / 2;
         const sy = cy + gy * cs - cs / 2;
         const attach = canAttach(cells, gx, gy);
@@ -131,18 +219,23 @@ export class BuildUI {
       }
     }
 
-    // Bow marker
+    // Bow / stern markers
     ctx.fillStyle = 'rgba(94,224,255,0.6)';
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText('BOW ▶', cx + (GRID_LIMIT + 0.7) * cs, cy + 4);
-    ctx.textAlign = 'right';
-    ctx.fillText('◀ STERN', cx - (GRID_LIMIT + 0.7) * cs, cy + 4);
+    if (full) {
+      ctx.textAlign = 'left';
+      ctx.fillText('BOW ▶', cx + (v.x1 + 0.7) * cs, cy + 4);
+      ctx.textAlign = 'right';
+      ctx.fillText('◀ STERN', cx + (v.x0 - 0.7) * cs, cy + 4);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillText('◀ STERN   ·   BOW ▶', cx + ((v.x0 + v.x1) / 2) * cs, cy + (v.y0 - 0.5) * cs - 10);
+    }
     ctx.textAlign = 'center';
 
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.scale(SCALE, SCALE);
+    ctx.scale(k, k);
     drawShipArt(ctx, g.player.modules, 'player', { time: performance.now() / 1000, modules: g.player.modules, thrust: 0.3 });
     ctx.restore();
 
@@ -157,16 +250,18 @@ export class BuildUI {
         ctx.strokeStyle = reason ? '#ff4d5e' : '#ffb347';
         ctx.lineWidth = 2;
         ctx.strokeRect(sx + 1, sy + 1, cs - 2, cs - 2);
-        const label = reason || `Right-click: remove ${MODULES[existing.type].name} (refund ${costText(this.refund(MODULES[existing.type].cost))})`;
+        const what = `${MODULES[existing.type].name} (refund ${costText(this.refund(MODULES[existing.type].cost))})`;
+        const label = reason || (device.touch ? `Tap again to remove ${what}` : `Right-click: remove ${what}`);
         this.tooltip(ctx, label, sx + cs / 2, sy - 10, reason ? '#ff9a5e' : '#ffd8a0');
       } else {
         reason = this.placeCheck(x, y) ?? '';
         if (!reason) {
           ctx.save();
           ctx.globalAlpha = 0.6;
-          ctx.translate(cx, cy);
-          ctx.scale(SCALE, SCALE);
-          drawShipArt(ctx, [{ x, y, type: this.selected }], 'player', { time: performance.now() / 1000 });
+          // Drawn at the origin and moved into place, so every cell shares one cached sprite.
+          ctx.translate(cx + x * cs, cy + y * cs);
+          ctx.scale(k, k);
+          drawShipArt(ctx, [{ x: 0, y: 0, type: this.selected }], 'player', { time: performance.now() / 1000 });
           ctx.restore();
         }
         ctx.strokeStyle = reason ? 'rgba(255,77,94,0.8)' : '#9be37a';
@@ -180,6 +275,11 @@ export class BuildUI {
   private tooltip(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string): void {
     ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
     const w = ctx.measureText(text).width + 16;
+    // Keep the label on screen (and off the sidebar).
+    const panel = document.querySelector<HTMLElement>('.build-panel')?.getBoundingClientRect();
+    const right = panel && panel.width < this.game.camera.w * 0.8 ? panel.left : this.game.camera.w;
+    x = Math.max(w / 2 + 6, Math.min(right - w / 2 - 6, x));
+    y = Math.max(30, y);
     ctx.fillStyle = 'rgba(8,12,20,0.92)';
     ctx.fillRect(x - w / 2, y - 22, w, 24);
     ctx.fillStyle = color;
@@ -206,9 +306,13 @@ export class BuildUI {
     return `
       <div class="panel side-panel build-panel">
         <h2>Construction</h2>
-        <div class="dim small">Left-click: place · Right-click: remove (50% refund) · <kbd>B</kbd> done</div>
+        <div class="dim small">${
+          device.touch
+            ? 'Tap a free cell to fit the selected module. Tap a module twice to remove it (50% refund).'
+            : 'Left-click: place · Right-click: remove (50% refund) · <kbd>B</kbd> done'
+        }</div>
         <div class="mod-list">${items}</div>
-        <div class="mod-desc">${esc(sel.desc)}</div>
+        <div class="mod-desc">${esc(hints(sel.desc))}</div>
         <h3>Ship</h3>
         ${row('Hull', `${Math.ceil(g.player.hull)} / ${s.maxHull}`)}
         ${row('Shield', s.maxShield ? `${s.maxShield} (+${s.shieldRegen.toFixed(0)}/s)` : 'none')}

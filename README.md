@@ -5,6 +5,10 @@ earn allies, and find out what's growing inside the Hollow.
 
 **Play it:** https://bananasfester.github.io/driftborn/ (deployed automatically from `main` by GitHub Actions)
 
+Works on PC (keyboard and mouse), phones and tablets (touch, in landscape). On a phone or tablet, use your
+browser's **Add to Home Screen** for a fullscreen app with no browser bars. Saves are kept per device, and on
+iPhone the home-screen app keeps its own save, separate from Safari's.
+
 ## Run it
 
 ```bash
@@ -13,7 +17,13 @@ npm run dev        # http://localhost:5173
 npm run build      # type-check + production build into dist/
 ```
 
+With the dev server running, `tools/device.html?w=844&h=390` shows the game in a phone-sized frame with phone
+settings (the touch layout and the lower-resolution art phones get). `tools/make-icons.sh` re-renders the app icons
+from the game's own art.
+
 ## Controls
+
+**Keyboard and mouse**
 
 | Input | Action |
 |---|---|
@@ -26,6 +36,20 @@ npm run build      # type-check + production build into dist/
 | `J` | Journal: quests, faction standings, blueprints |
 | Mouse wheel | Zoom |
 | `Esc` | Pause / close panels |
+
+**Touch**
+
+| Input | Action |
+|---|---|
+| Left thumbstick (anywhere on the left half) | Fly: the ship turns toward the stick and thrusts as it lines up |
+| Right thumbstick (anywhere on the right half) | Aim and fire, locking onto hostiles near your aim |
+| `MINE` (hold) | Mining laser, locked onto the nearest rock or wreck in range |
+| `DOCK` | Appears next to a friendly station |
+| Top bar | Pause, journal, build, zoom, fullscreen (where the browser allows it) |
+| Build mode | Tap a free cell to fit a module, tap a module twice to remove it |
+
+The game switches between the two schemes on its own: touching the screen shows the touch controls, and using
+the keyboard or a mouse hides them.
 
 Progress saves automatically when you dock and when you finish a quest.
 

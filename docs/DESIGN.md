@@ -27,7 +27,7 @@ All characters, factions, story and art are original.
       └───────────────────── sell, buy blueprints, take quests ◄──────────┘
 ```
 
-- **Mine** asteroids for ore and crystal, cut wrecks for scrap (hold right mouse).
+- **Mine** asteroids for ore and crystal, cut wrecks for scrap (hold right mouse, or hold MINE on touch).
 - **Build** (B): place modules on a grid attached to your core. Costs resources. Removing refunds 50%.
 - **Fight**: turret weapons aim at the cursor. Destroyed ships drop scrap, credits, sometimes blueprints.
 - **Dock** (E) at friendly stations: sell cargo, repair, buy blueprints, save.
