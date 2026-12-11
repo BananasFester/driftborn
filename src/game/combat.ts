@@ -4,6 +4,7 @@ import { MODULES, WeaponDef } from './modules';
 import type { Game } from './game';
 import type { Ship } from './ship';
 import type { FactionId } from './types';
+import { audio } from '../audio/audio';
 import { burst, flash } from './fx';
 
 export function spawnProjectile(
@@ -39,6 +40,9 @@ export function fireWeapons(game: Game, ship: Ship, target: Vec): void {
     if (!ship.isPlayer && dist(origin, target) > def.range * 1.05) continue;
     const a = angleTo(origin, target) + rng.range(-def.spread, def.spread);
     spawnProjectile(game, origin, a, def, ship.faction, ship, ship.vel);
+    const sound = m.type === 'cannon' ? 'cannon' : 'blaster';
+    if (ship.isPlayer) audio.sfx(sound);
+    else audio.sfxAt(sound, origin, 0.6);
     m.cooldown = def.cooldown * rng.range(0.9, 1.1);
     burst(game, add(origin, fromAngle(a, 6)), def.color, 2, 80, 0.12, 2, ship.vel);
     flash(game, add(origin, fromAngle(a, m.type === 'cannon' ? 16 : 12)), def.color, def.size * 4 + 6, 0.08, ship.vel);
@@ -76,6 +80,7 @@ export function updateProjectiles(game: Game, dt: number): void {
       if ((rock.pos.x - p.pos.x) ** 2 + (rock.pos.y - p.pos.y) ** 2 < r * r) {
         p.dead = true;
         burst(game, p.pos, '#a89a8a', 4, 70, 0.3, 2);
+        audio.sfxAt('hit_rock', p.pos, 0.8);
         break;
       }
     }
@@ -86,6 +91,7 @@ export function updateProjectiles(game: Game, dt: number): void {
       if (dist(st.pos, p.pos) < st.radius * 0.55) {
         p.dead = true;
         burst(game, p.pos, '#9fb3c8', 4, 70, 0.3, 2);
+        audio.sfxAt('hit_hull', p.pos, 0.4);
         break;
       }
     }
@@ -113,6 +119,7 @@ export function updateStationGuns(game: Game, dt: number): void {
     const lead = add(best.pos, scale(best.vel, bd / st.weapon.speed));
     const a = angleTo(st.pos, lead) + rng.range(-st.weapon.spread, st.weapon.spread);
     spawnProjectile(game, add(st.pos, fromAngle(a, st.radius * 0.5)), a, st.weapon, st.faction, null, { x: 0, y: 0 });
+    audio.sfxAt('blaster', st.pos, 0.55);
     st.cooldown = st.weapon.cooldown;
   }
 }

@@ -1,3 +1,4 @@
+import { audio } from '../audio/audio';
 import { FACTIONS, STANDING_COLOR } from '../game/factions';
 import type { Game } from '../game/game';
 import { MODULES } from '../game/modules';
@@ -22,6 +23,7 @@ export function titleHtml(hasSave: boolean, confirmNew: boolean): string {
 }
 
 export function pauseHtml(): string {
+  const now = audio.nowPlaying() ?? (audio.volume.music > 0 ? 'Silence between pieces' : 'Music off');
   return `
     <div class="screen modal">
       <h1>Paused</h1>
@@ -29,6 +31,12 @@ export function pauseHtml(): string {
         <button class="btn primary" data-action="resume">Resume</button>
         <button class="btn" data-action="journal">Journal</button>
         <button class="btn" data-action="quit">Save and quit to title</button>
+      </div>
+      <div class="sound-settings">
+        <label><span>Music</span><input type="range" min="0" max="100" step="1" value="${Math.round(audio.volume.music * 100)}" data-volume="music" aria-label="Music volume"></label>
+        <label><span>Effects</span><input type="range" min="0" max="100" step="1" value="${Math.round(audio.volume.sfx * 100)}" data-volume="sfx" aria-label="Effects volume"></label>
+        <div class="now-playing"><span class="dim">Now playing</span> <b data-now-playing>${esc(now)}</b>
+          <button class="btn small" data-action="next-track" ${audio.canSkip() ? '' : 'disabled'}>Next</button></div>
       </div>
       ${controlsHtml()}
     </div>`;

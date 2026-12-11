@@ -1,3 +1,4 @@
+import { audio } from '../audio/audio';
 import type { Game, Panel } from '../game/game';
 import { MODULES } from '../game/modules';
 import { hasSave } from '../game/save';
@@ -24,11 +25,35 @@ export class UI {
     this.build = new BuildUI(game);
     this.overlay.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
-      if (el && !(el as HTMLButtonElement).disabled) this.action(el.dataset.action!, el.dataset.arg ?? '');
+      if (el && !(el as HTMLButtonElement).disabled) {
+        audio.sfx('click');
+        this.action(el.dataset.action!, el.dataset.arg ?? '');
+      }
+    });
+    // Volume sliders (pause menu). The panel isn't re-rendered while one is dragged.
+    this.overlay.addEventListener('input', (e) => {
+      const el = e.target as HTMLInputElement;
+      const kind = el.dataset.volume;
+      if (kind === 'music' || kind === 'sfx') {
+        audio.setVolume(kind, el.valueAsNumber / 100);
+        if (kind === 'sfx') audio.sfx('click');
+        this.updateNowPlaying();
+      }
     });
   }
 
+  /** Refresh the pause menu's 'Now playing' line in place. */
+  private updateNowPlaying(): void {
+    const el = this.overlay.querySelector<HTMLElement>('[data-now-playing]');
+    if (!el) return;
+    const text = audio.nowPlaying() ?? (audio.volume.music > 0 ? 'Silence between pieces' : 'Music off');
+    if (el.textContent !== text) el.textContent = text;
+    const next = this.overlay.querySelector<HTMLButtonElement>('[data-action="next-track"]');
+    if (next) next.disabled = !audio.canSkip();
+  }
+
   show(panel: Panel): void {
+    if ((panel === 'pause' || panel === 'journal') && panel !== this.game.panel) audio.sfx('ui_open');
     this.game.panel = panel;
     if (panel !== 'title') this.confirmNew = false;
     this.renderPanel();
@@ -65,8 +90,11 @@ export class UI {
 
   private lastSig = '';
 
+  private npTimer = 0;
+
   update(): void {
     this.hud.update();
+    if (this.game.panel === 'pause' && ++this.npTimer % 20 === 0) this.updateNowPlaying();
     // Re-render the station/build panels if something they display changed behind their back (quest rewards etc).
     const g = this.game;
     if (g.started && (g.panel === 'station' || g.panel === 'build')) {
@@ -94,6 +122,10 @@ export class UI {
         break;
       case 'resume':
         this.show('none');
+        break;
+      case 'next-track':
+        audio.nextPiece();
+        setTimeout(() => this.updateNowPlaying(), 1900);
         break;
       case 'journal':
         this.show('journal');
@@ -145,6 +177,7 @@ export class UI {
     const earned = n * sellPrice(g, st, RESOURCE_INFO[res].price);
     g.cargo[res] -= n;
     g.cargo.credits += earned;
+    audio.sfx('credits');
     g.msg(`Sold ${n} ${RESOURCE_INFO[res].name.toLowerCase()} for ${earned} cr`, RESOURCE_INFO.credits.color);
     // Steady trade earns goodwill.
     const goodwill = Math.floor(earned / 60);
@@ -158,6 +191,7 @@ export class UI {
     if (cost <= 0) return;
     g.cargo.credits -= cost;
     g.player.hull = Math.min(g.player.stats.maxHull, g.player.hull + cost * 2);
+    audio.sfx('repair');
     g.msg(`Repaired for ${cost} cr`, '#9be37a');
     this.renderPanel();
   }
@@ -170,6 +204,7 @@ export class UI {
     const price = buyPrice(g, st, offer.price);
     if (g.cargo.credits < price) return;
     g.cargo.credits -= price;
+    audio.sfx('credits', { rate: 0.85 });
     g.unlock(type);
     g.msg(`Bought ${MODULES[type].name} blueprint`, '#d39bff');
     this.renderPanel();

@@ -1,6 +1,10 @@
 import './style.css';
+import { audio } from './audio/audio';
 import { Game } from './game/game';
 import { initSpace } from './render/spaceArt';
+
+// Start fetching and decoding sound effects right away; sound begins with the first tap or key.
+audio.init();
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 
@@ -11,6 +15,7 @@ requestAnimationFrame(() => requestAnimationFrame(start));
 function start(): void {
   initSpace();
   const game = new Game(canvas);
+  audio.setCamera(game.camera);
   document.getElementById('loading')?.remove();
 
   let last = performance.now();
@@ -23,5 +28,5 @@ function start(): void {
   requestAnimationFrame(loop);
 
   // Handy for poking at state from the dev console.
-  if (import.meta.env.DEV) (window as unknown as { game: Game }).game = game;
+  if (import.meta.env.DEV) Object.assign(window, { game, audio });
 }

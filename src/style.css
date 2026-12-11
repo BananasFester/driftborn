@@ -343,6 +343,45 @@ li.done {
 .menu.row .btn {
   min-width: 0;
 }
+/* Pause menu: volume sliders and the current piece. */
+.sound-settings {
+  display: grid;
+  gap: 8px;
+  width: min(340px, 100%);
+  margin: 4px auto 14px;
+  text-align: left;
+}
+.sound-settings label {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  gap: 12px;
+  color: var(--dim);
+  font-size: 14px;
+}
+.sound-settings input[type='range'] {
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--accent);
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.now-playing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.now-playing b {
+  flex: 1;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .controls {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -700,6 +739,10 @@ body.touch .btn kbd {
   }
   .menu .btn {
     min-width: 220px;
+  }
+  .sound-settings {
+    gap: 2px;
+    margin: 0 auto 8px;
   }
   .controls {
     font-size: 12px;

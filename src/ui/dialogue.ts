@@ -1,3 +1,4 @@
+import { audio } from '../audio/audio';
 import type { DialogueLine } from '../story/quests';
 import { device, hints } from './controls';
 import { esc } from './html';
@@ -36,6 +37,7 @@ export class Dialogue {
     }
     this.queue.push({ lines, done });
     if (this.queue.length === 1) {
+      audio.sfx('comm');
       this.idx = 0;
       this.shownAt = performance.now();
       this.render();
@@ -45,6 +47,7 @@ export class Dialogue {
   advance(): void {
     const cur = this.queue[0];
     if (!cur) return;
+    audio.sfx('click', { vol: 0.6 });
     this.shownAt = performance.now();
     this.idx++;
     if (this.idx >= cur.lines.length) {

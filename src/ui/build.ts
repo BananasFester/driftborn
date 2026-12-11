@@ -1,3 +1,4 @@
+import { audio } from '../audio/audio';
 import { CELL, GRID_LIMIT } from '../game/constants';
 import type { Game } from '../game/game';
 import { MODULES, MODULE_ORDER } from '../game/modules';
@@ -151,10 +152,12 @@ export class BuildUI {
     const reason = this.placeCheck(x, y);
     if (reason === null) return false;
     if (reason) {
+      audio.sfx('error');
       g.msg(reason, '#ff9a5e');
       return false;
     }
     const def = MODULES[this.selected];
+    audio.sfx('build_place');
     g.pay(def.cost);
     g.player.setModules([...g.player.cells, { x, y, type: this.selected }]);
     g.bus.emit({ type: 'built', module: this.selected });
@@ -186,9 +189,11 @@ export class BuildUI {
     const g = this.game;
     const reason = this.removeCheck(x, y);
     if (reason) {
+      audio.sfx('error');
       g.msg(reason, '#ff9a5e');
       return;
     }
+    audio.sfx('build_remove');
     const m = g.player.moduleAt(x, y)!;
     const back = this.refund(MODULES[m.type].cost);
     for (const [r, n] of Object.entries(back)) g.cargo[r as Resource] += n ?? 0;

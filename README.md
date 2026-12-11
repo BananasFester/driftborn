@@ -53,7 +53,29 @@ the keyboard or a mouse hides them.
 
 Progress saves automatically when you dock and when you finish a quest.
 
+## Sound
+
+An original score and sound effects, built from real instrument samples and recorded foley rather than
+synthesizers, aiming for a dark, gritty sci-fi feel. There are six pieces:
+
+- the main theme (horn, low strings and choir over war drums)
+- two exploration pieces, with silence between them
+- a combat piece that takes over when pirates close in
+- a docking theme for Haven
+- an eerie piece for the Hollow
+
+Around thirty effects cover weapons, impacts, explosions, mining, engines, docking clamps, pickups, construction
+and story moments. The pause menu has Music and Effects volume, the piece now playing, and a Next button. Sound
+starts with your first tap or key press, as browsers require, and pauses when you switch away.
+
+The sources are Python scripts in `audio/`, with the melodies written by hand in `audio/songs.py`; `CLAUDE.md`
+explains how to rebuild them.
+
+Credits: instrument samples and some effect recordings from
+[GeneralUser GS](https://github.com/mrbumpy409/GeneralUser-GS) by S. Christian Collins; foley from Kenney's
+[Impact Sounds](https://kenney.nl/assets/impact-sounds) and [RPG Audio](https://kenney.nl/assets/rpg-audio) (CC0).
+
 ## Status
 
 **v0.1, Act I playable:** 11 story quests, 3 factions with reputation, 10 ship modules, mining, combat, loot,
-blueprints, two stations, save/continue. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap.
+blueprints, two stations, save/continue, music and sound. See [docs/DESIGN.md](docs/DESIGN.md) for the design and roadmap.

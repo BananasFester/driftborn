@@ -1,3 +1,4 @@
+import { AudioFrame, audio } from '../audio/audio';
 import { Camera } from '../core/camera';
 import { Input } from '../core/input';
 import { rng } from '../core/rng';
@@ -59,6 +60,8 @@ export class Game {
 
   private mineAccum = 0;
   private mineLock: Rock | null = null;
+  /** The mining laser touched rock this frame (for its sound). */
+  private mineHit = false;
   private warnAt: Record<string, number> = {};
   private deathTimer = 0;
 
@@ -189,7 +192,21 @@ export class Game {
     this.ui.update();
     this.touch.update();
     render(this, dt);
+    audio.update(dt, this.audioFrame());
     this.input.endFrame();
+  }
+
+  private audioFrame(): AudioFrame {
+    const p = this.player;
+    const live = this.started && !!p && !p.dead;
+    const flying = live && !this.paused && !this.dockedAt;
+    return {
+      mood: !this.started ? 'title' : this.dockedAt ? 'docked' : this.poi('hollow')?.inside ? 'hollow' : 'explore',
+      combat: live && !this.dockedAt && this.hostilesNear(1000),
+      flying,
+      thrust: flying ? Math.min(1, Math.abs(p.control.thrust)) : 0,
+      mining: flying && p.beam ? (this.mineHit ? 1 : 0.6) : 0,
+    };
   }
 
   private handleInput(): void {
@@ -263,6 +280,7 @@ export class Game {
 
     if (!p.dead) {
       this.checkPois();
+      if (p.hull < p.stats.maxHull * 0.25 && this.time - p.lastAttackedAt < 3) audio.sfx('alarm');
       const r = len(p.pos);
       if (r > WORLD_RADIUS) {
         const n = norm(p.pos);
@@ -417,6 +435,7 @@ export class Game {
     }
     const end = add(origin, scale(dir, hitT));
     p.beam = { from: origin, to: end, color: '#7dffb2' };
+    this.mineHit = !!hit;
     if (!hit) return;
 
     hit.hitFlash = 0.06;
@@ -433,6 +452,7 @@ export class Game {
       if (n > 0) {
         hit.amount -= n;
         this.addCargo(hit.resource, n);
+        audio.sfx(`pickup_${hit.resource}`, { vol: 0.35 });
         floatText(this, end, `+${n} ${RESOURCE_INFO[hit.resource].name}`, RESOURCE_INFO[hit.resource].color);
       }
       if (hit.amount <= 0) this.destroyRock(hit);
@@ -441,6 +461,7 @@ export class Game {
 
   destroyRock(rock: Rock): void {
     rock.dead = true;
+    audio.sfxAt('rock_break', rock.pos);
     const color = rock.kind === 'wreck' ? '#6d7580' : rock.kind === 'crystal' ? '#7ff0ff' : '#8a7360';
     burst(this, rock.pos, color, 18, 90, 1.2, 4);
     if (rock.blueprint) {
@@ -515,12 +536,14 @@ export class Game {
       if (pk.blueprint) this.unlock(pk.blueprint);
       pk.dead = true;
     } else if (pk.kind === 'credits') {
+      audio.sfx('credits', { vol: 0.8 });
       this.cargo.credits += pk.amount;
       floatText(this, p.pos, `+${pk.amount} cr`, RESOURCE_INFO.credits.color);
       pk.dead = true;
     } else {
       const take = Math.min(this.cargoFree(), pk.amount);
       if (take <= 0) return;
+      audio.sfx(`pickup_${pk.kind}`);
       this.addCargo(pk.kind, take);
       floatText(this, p.pos, `+${take} ${RESOURCE_INFO[pk.kind].name}`, RESOURCE_INFO[pk.kind].color);
       pk.amount -= take;
@@ -548,11 +571,16 @@ export class Game {
       this.rep.change(ship.faction, -1);
       this.warn(`ff-${ship.faction}`, `You're firing on the ${FACTIONS[ship.faction].name}! Your standing is dropping.`, '#ff9a5e', 5);
     }
+    const hit = ship.shield > 0 ? 'hit_shield' : 'hit_hull';
+    if (ship.isPlayer) audio.sfx(hit);
+    else audio.sfxAt(hit, ship.pos, 0.7);
     if (ship.applyDamage(amount, from, this.time)) this.shipDestroyed(ship, from);
   }
 
   private shipDestroyed(ship: Ship, by: Ship | null): void {
     explosion(this, ship.pos, ship.modules.length, scale(ship.vel, 0.5));
+    if (ship.isPlayer) audio.sfx('explode_big');
+    else audio.sfxAt(ship.modules.length >= 10 ? 'explode_big' : 'explode_small', ship.pos);
     if (ship.isPlayer) {
       this.playerDied();
       return;
@@ -570,6 +598,7 @@ export class Game {
     }
     this.cargo.credits = Math.floor(this.cargo.credits * 0.9);
     this.deathTimer = 1.8;
+    audio.sfx('death');
   }
 
   respawn(): void {
@@ -587,6 +616,7 @@ export class Game {
     }
     this.camera.pos = { ...p.pos };
     this.ui.show('none');
+    audio.sfx('respawn');
     this.msg('MOTH: I rebuilt you from backups. Please stop dying, it is expensive.', '#8fe3ff');
   }
 
@@ -609,9 +639,11 @@ export class Game {
     const st = this.nearestDockable();
     if (!st) return;
     if (this.rep.hostile('player', st.faction)) {
+      audio.sfx('error');
       this.msg(`${st.name} refuses docking clearance. Their guns are warming up.`, '#ff4d5e');
       return;
     }
+    audio.sfx('dock');
     this.dockedAt = st;
     this.lastStation = st.id;
     this.player.vel = { x: 0, y: 0 };
@@ -621,6 +653,7 @@ export class Game {
   }
 
   undock(): void {
+    audio.sfx('undock');
     this.dockedAt = null;
     this.ui.show('none');
   }
@@ -631,6 +664,7 @@ export class Game {
 
   tryBuild(): void {
     if (this.hostilesNear(BUILD_SAFE_RADIUS)) {
+      audio.sfx('error');
       this.msg('MOTH: Construction drones refuse to deploy with hostiles nearby.', '#ff9a5e');
       return;
     }
@@ -663,6 +697,7 @@ export class Game {
   unlock(type: ModuleType): void {
     if (this.unlocked.has(type)) return;
     this.unlocked.add(type);
+    if (this.started) audio.sfx('blueprint');
     this.msg(`Blueprint acquired: ${MODULES[type].name}`, '#d39bff');
     if (this.player) floatText(this, this.player.pos, `Blueprint: ${MODULES[type].name}`, '#d39bff');
   }

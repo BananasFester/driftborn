@@ -1,3 +1,4 @@
+import { audio } from '../audio/audio';
 import { clamp } from '../core/vec';
 import { FACTIONS } from '../game/factions';
 import { MODULES } from '../game/modules';
@@ -97,6 +98,7 @@ export class QuestManager {
     this.states.set(id, state);
     this.reveal(def);
     const begin = () => {
+      audio.sfx('quest_start');
       this.game.msg(`${def.arc === 'main' ? 'Story' : 'Side'} quest: ${def.title}`, '#ffd65a');
       def.setup?.(this.game, state);
       this.refresh(state);
@@ -176,6 +178,7 @@ export class QuestManager {
   private complete(state: QuestState, def: QuestDef): void {
     state.status = 'complete';
     const g = this.game;
+    audio.sfx('quest_done');
     g.msg(`Quest complete: ${def.title}`, '#9be37a');
     const r = def.rewards;
     if (r?.resources) {

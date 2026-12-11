@@ -79,6 +79,30 @@ A single 14,000m-wide sector. Key locations:
 - **Gallows Rock**: Reaver den. Hostile until you've earned their respect.
 - **The Hollow**: a colossal wreck to the southwest. Source of the Rust.
 
+### Audio
+
+Dark, gritty sci-fi: an orchestra in a cold hall (horns, low brass, low strings, choir, taiko and timpani), with
+distorted guitar, tape saturation and a faint wind-and-static bed for grit. The cold and the eerie come from
+celesta, music box, bowed glass and tremolo strings. Everything is rendered from real instrument samples and
+recordings; there are no synth beeps.
+
+| Piece | Plays | Character |
+|---|---|---|
+| Driftborn (main theme) | Title screen, then occasionally while exploring | D minor; a lone horn, then the full orchestra |
+| Graveyard Drift | Exploring | A minor; sparse piano and celesta over drones |
+| Cold Iron | Exploring | E minor; a pizzicato ostinato, cello theme, horn answer |
+| Reaver Run | Hostiles within 1000 units; loops seamlessly | D Phrygian, 140 bpm; trombones, taiko, guitars, brass stabs |
+| Haven | Docked | F major, 3/4; piano and cello, the one warm piece |
+| The Hollow | Inside the Hollow | An E pedal under shifting chords; music box, bells, tremolo |
+
+- **Exploration music** comes with 20–45 s of silence between pieces and doesn't repeat the last one.
+- **Combat** fades in within half a second of hostiles arriving. It leaves after 6 s of calm, and the interrupted
+  piece resumes where it stopped.
+- **Fanfares** (quest start and completion, blueprint found, death, respawn) duck the music for their length.
+- **World sounds** (other ships' fire, explosions, hits) are panned by screen position and fade out off screen.
+- **Loops:** the engine hum follows thrust, and the mining laser crackles while it cuts rock.
+- **Low-hull alarm:** sounds while under fire at below a quarter hull.
+
 ## Story
 
 ### Cast
@@ -135,7 +159,6 @@ The quest system already supports `arc: 'side'`. Ideas:
 - [ ] Side-quest batch #1 and station bounty boards
 - [ ] Wingmen: hire allied ships at Haven once Allied
 - [ ] More weapons: missiles, flak, tractor beam; module rotation for directional weapons
-- [ ] Sound effects and music (see the `game-audio-pipeline` skill)
 
 **Later**
 - [ ] Act II content and a second sector (jump gate travel)
