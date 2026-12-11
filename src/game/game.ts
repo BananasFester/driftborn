@@ -1,0 +1,578 @@
+import { Camera } from '../core/camera';
+import { Input } from '../core/input';
+import { rng } from '../core/rng';
+import { Vec, add, clamp, dist, dot, fromAngle, len, norm, rayCircle, scale, sub } from '../core/vec';
+import { render } from '../render/renderer';
+import { ACT1_QUESTS } from '../story/act1';
+import { QuestManager } from '../story/quests';
+import { UI } from '../ui/ui';
+import { updateAI } from './ai';
+import { fireWeapons, updateProjectiles, updateStationGuns } from './combat';
+import { BUILD_SAFE_RADIUS, DOCK_RANGE, TRACTOR_RANGE, WORLD_RADIUS } from './constants';
+import type { FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
+import { EventBus } from './events';
+import { FACTIONS, Reputation } from './factions';
+import { burst, explosion, floatText } from './fx';
+import { dropLoot, spawnPickups } from './loot';
+import { MODULES, STARTING_UNLOCKS } from './modules';
+import { readSave, writeSave } from './save';
+import { Ship } from './ship';
+import { Spawner } from './spawner';
+import { TEMPLATES } from './templates';
+import { CARGO_RESOURCES, CargoResource, Cost, ModuleType, RESOURCE_INFO, Resource } from './types';
+import { START_POS, buildSector } from './world';
+
+export type Panel = 'none' | 'title' | 'station' | 'build' | 'journal' | 'dead' | 'pause';
+
+export class Game {
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+  dpr = 1;
+  readonly input: Input;
+  readonly camera = new Camera();
+  readonly bus = new EventBus();
+  readonly rep = new Reputation();
+  readonly quests: QuestManager;
+  readonly ui: UI;
+  private spawner = new Spawner();
+
+  ships: Ship[] = [];
+  rocks: Rock[] = [];
+  projectiles: Projectile[] = [];
+  pickups: Pickup[] = [];
+  particles: Particle[] = [];
+  texts: FloatText[] = [];
+  stations: Station[] = [];
+  pois: POI[] = [];
+
+  player!: Ship;
+  cargo: Record<Resource, number> = { scrap: 0, ore: 0, crystal: 0, credits: 0 };
+  unlocked = new Set<ModuleType>();
+  flags: Record<string, number | boolean> = {};
+  time = 0;
+  panel: Panel = 'title';
+  dockedAt: Station | null = null;
+  lastStation: string | null = null;
+  started = false;
+
+  private mineAccum = 0;
+  private warnAt: Record<string, number> = {};
+  private deathTimer = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d')!;
+    this.input = new Input(canvas);
+    this.quests = new QuestManager(this, ACT1_QUESTS);
+    this.ui = new UI(this);
+    this.bus.on((e) => this.quests.handle(e));
+    this.rep.onChange = (faction, value) => this.bus.emit({ type: 'repChanged', faction, value });
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+    this.ui.show('title');
+  }
+
+  resize(): void {
+    this.dpr = window.devicePixelRatio || 1;
+    this.camera.w = window.innerWidth;
+    this.camera.h = window.innerHeight;
+    this.canvas.width = Math.floor(this.camera.w * this.dpr);
+    this.canvas.height = Math.floor(this.camera.h * this.dpr);
+    this.canvas.style.width = `${this.camera.w}px`;
+    this.canvas.style.height = `${this.camera.h}px`;
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+
+  private resetWorld(): void {
+    this.ships = [];
+    this.rocks = [];
+    this.projectiles = [];
+    this.pickups = [];
+    this.particles = [];
+    this.texts = [];
+    this.flags = {};
+    this.time = 0;
+    this.dockedAt = null;
+    this.lastStation = null;
+    this.mineAccum = 0;
+    this.rep.reset();
+    this.quests.reset();
+    this.ui.dialogue.clear();
+    buildSector(this);
+  }
+
+  newGame(): void {
+    this.resetWorld();
+    const t = TEMPLATES.player_start;
+    this.player = new Ship(t.name, 'player', START_POS, t.layout.map(([x, y, type]) => ({ x, y, type })));
+    this.player.isPlayer = true;
+    this.player.angle = -0.4;
+    this.player.hull = Math.round(this.player.stats.maxHull * 0.55);
+    this.ships.push(this.player);
+    this.cargo = { scrap: 10, ore: 0, crystal: 0, credits: 0 };
+    this.unlocked = new Set(STARTING_UNLOCKS);
+    this.camera.pos = { ...START_POS };
+    this.camera.zoom = 1.25;
+    this.started = true;
+    this.ui.show('none');
+    this.quests.start('m1_wake');
+  }
+
+  continueGame(): boolean {
+    const data = readSave();
+    if (!data) return false;
+    this.resetWorld();
+    this.player = new Ship(TEMPLATES.player_start.name, 'player', data.pos, data.modules);
+    this.player.isPlayer = true;
+    this.player.hull = clamp(data.hull, 1, this.player.stats.maxHull);
+    this.ships.push(this.player);
+    this.cargo = { ...data.cargo };
+    this.unlocked = new Set(data.unlocked);
+    this.rep.reset(data.rep);
+    this.flags = { ...data.flags };
+    this.lastStation = data.lastStation;
+    for (const p of this.pois) if (data.knownPois.includes(p.id)) p.known = true;
+    this.camera.pos = { ...data.pos };
+    this.started = true;
+    this.ui.show('none');
+    this.quests.load(data.quests);
+    this.msg('Save loaded.', '#9be37a');
+    return true;
+  }
+
+  save(): void {
+    if (!this.started || this.player.dead) return;
+    writeSave({
+      v: 1,
+      savedAt: Date.now(),
+      modules: this.player.cells,
+      hull: this.player.hull,
+      pos: { ...this.player.pos },
+      cargo: { ...this.cargo },
+      unlocked: [...this.unlocked],
+      rep: { ...this.rep.values },
+      quests: this.quests.serialize(),
+      flags: { ...this.flags },
+      lastStation: this.lastStation,
+      knownPois: this.pois.filter((p) => p.known).map((p) => p.id),
+    });
+  }
+
+  get paused(): boolean {
+    return this.panel !== 'none' || this.ui.dialogue.active;
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  frame(dt: number): void {
+    this.handleInput();
+    if (this.started && !this.paused) this.update(dt);
+    if (this.panel === 'build') this.ui.build.update();
+    this.ui.update();
+    render(this, dt);
+    this.input.endFrame();
+  }
+
+  private handleInput(): void {
+    const i = this.input;
+    if (this.ui.dialogue.active) {
+      if (i.wasPressed('Space', 'Enter', 'KeyE')) this.ui.dialogue.advance();
+      return;
+    }
+    switch (this.panel) {
+      case 'none':
+        if (!this.started || this.player.dead) return;
+        if (i.wasPressed('KeyB')) this.tryBuild();
+        else if (i.wasPressed('KeyJ')) this.ui.show('journal');
+        else if (i.wasPressed('KeyE')) this.tryDock();
+        else if (i.wasPressed('Escape', 'KeyP')) this.ui.show('pause');
+        if (i.wheel) this.camera.zoom = clamp(this.camera.zoom * (1 - i.wheel * 0.1), 0.45, 1.6);
+        break;
+      case 'build':
+        if (i.wasPressed('Escape', 'KeyB')) this.ui.build.exit();
+        break;
+      case 'journal':
+        if (i.wasPressed('Escape', 'KeyJ')) this.ui.show(this.dockedAt ? 'station' : 'none');
+        break;
+      case 'pause':
+        if (i.wasPressed('Escape', 'KeyP')) this.ui.show('none');
+        break;
+      case 'station':
+        if (i.wasPressed('Escape')) this.undock();
+        else if (i.wasPressed('KeyB')) this.ui.build.enter();
+        else if (i.wasPressed('KeyJ')) this.ui.show('journal');
+        break;
+      default:
+        break;
+    }
+  }
+
+  private update(dt: number): void {
+    this.time += dt;
+    const p = this.player;
+
+    for (const s of this.ships) s.beam = null;
+    if (!p.dead) this.controlPlayer(dt);
+    for (const s of this.ships) if (!s.dead && !s.isPlayer) updateAI(this, s, dt);
+    for (const s of this.ships) if (!s.dead) s.update(dt);
+
+    updateStationGuns(this, dt);
+    updateProjectiles(this, dt);
+    this.collide();
+    this.updatePickups(dt);
+
+    for (const r of this.rocks) {
+      r.pos.x += r.vel.x * dt;
+      r.pos.y += r.vel.y * dt;
+      r.angle += r.spin * dt;
+      r.hitFlash = Math.max(0, r.hitFlash - dt);
+    }
+    for (const pt of this.particles) {
+      pt.life -= dt;
+      pt.pos.x += pt.vel.x * dt;
+      pt.pos.y += pt.vel.y * dt;
+      const d = Math.max(0, 1 - pt.drag * dt);
+      pt.vel.x *= d;
+      pt.vel.y *= d;
+    }
+    for (const t of this.texts) {
+      t.life -= dt;
+      t.pos.y -= 28 * dt;
+    }
+
+    if (!p.dead) {
+      this.checkPois();
+      const r = len(p.pos);
+      if (r > WORLD_RADIUS) {
+        const n = norm(p.pos);
+        p.vel = sub(p.vel, scale(n, Math.max(0, dot(p.vel, n)) + 300 * dt));
+        this.warn('edge', 'MOTH: Sensors end here. So does my patience for deep space.', '#8fe3ff', 6);
+      }
+    } else if (this.deathTimer > 0) {
+      this.deathTimer -= dt;
+      if (this.deathTimer <= 0) this.ui.show('dead');
+    }
+
+    this.ships = this.ships.filter((s) => !s.dead || s.isPlayer);
+    this.rocks = this.rocks.filter((r) => !r.dead);
+    this.projectiles = this.projectiles.filter((x) => !x.dead);
+    this.pickups = this.pickups.filter((x) => !x.dead);
+    this.particles = this.particles.filter((x) => x.life > 0);
+    if (this.particles.length > 1500) this.particles.splice(0, this.particles.length - 1500);
+    this.texts = this.texts.filter((x) => x.life > 0);
+
+    this.spawner.update(this, dt);
+
+    // Camera follows with a little look-ahead.
+    const target = add(p.pos, scale(p.vel, 0.25));
+    const k = 1 - Math.exp(-dt * 6);
+    this.camera.pos.x += (target.x - this.camera.pos.x) * k;
+    this.camera.pos.y += (target.y - this.camera.pos.y) * k;
+  }
+
+  private controlPlayer(dt: number): void {
+    const p = this.player;
+    const i = this.input;
+    p.control.thrust = (i.down('KeyW', 'ArrowUp') ? 1 : 0) - (i.down('KeyS', 'ArrowDown') ? 1 : 0);
+    p.control.turn = (i.down('KeyD', 'ArrowRight') ? 1 : 0) - (i.down('KeyA', 'ArrowLeft') ? 1 : 0);
+    const aim = this.camera.toWorld(i.mouse);
+    if (i.mouseDown[0]) {
+      if (p.modules.some((m) => MODULES[m.type].weapon)) fireWeapons(this, p, aim);
+      else this.warn('noweapon', 'No weapons fitted.', '#ff9a5e', 4);
+    }
+    if (i.mouseDown[2]) this.playerMine(dt, aim);
+  }
+
+  private playerMine(dt: number, aim: Vec): void {
+    const p = this.player;
+    const miner = p.modules.find((m) => m.type === 'miner');
+    if (!miner) {
+      this.warn('nominer', 'No mining laser fitted.', '#ff9a5e', 4);
+      return;
+    }
+    const origin = p.moduleWorldPos(miner);
+    const dir = norm(sub(aim, origin));
+    let hit: Rock | null = null;
+    let hitT = p.stats.miningRange;
+    for (const r of this.rocks) {
+      const t = rayCircle(origin, dir, r.pos, r.radius * 0.9);
+      if (t !== null && t < hitT) {
+        hitT = t;
+        hit = r;
+      }
+    }
+    const end = add(origin, scale(dir, hitT));
+    p.beam = { from: origin, to: end, color: '#7dffb2' };
+    if (!hit) return;
+
+    hit.hitFlash = 0.06;
+    if (rng.chance(dt * 20)) burst(this, end, RESOURCE_INFO[hit.resource].color, 1, 60, 0.4, 2.5);
+    if (this.cargoFree() <= 0) {
+      this.warn('cargo', 'Cargo hold full. Sell it at a station or spend it building.', '#ff9a5e', 4);
+      return;
+    }
+    this.mineAccum += p.stats.miningRate * (hit.kind === 'crystal' ? 0.5 : 1) * dt;
+    if (this.mineAccum >= 1) {
+      const whole = Math.floor(this.mineAccum);
+      this.mineAccum -= whole;
+      const n = Math.min(whole, hit.amount, this.cargoFree());
+      if (n > 0) {
+        hit.amount -= n;
+        this.addCargo(hit.resource, n);
+        floatText(this, end, `+${n} ${RESOURCE_INFO[hit.resource].name}`, RESOURCE_INFO[hit.resource].color);
+      }
+      if (hit.amount <= 0) this.destroyRock(hit);
+    }
+  }
+
+  destroyRock(rock: Rock): void {
+    rock.dead = true;
+    const color = rock.kind === 'wreck' ? '#6d7580' : rock.kind === 'crystal' ? '#7ff0ff' : '#8a7360';
+    burst(this, rock.pos, color, 18, 90, 1.2, 4);
+    if (rock.blueprint) {
+      this.pickups.push({ pos: { ...rock.pos }, vel: { x: 0, y: 0 }, kind: 'blueprint', amount: 1, blueprint: rock.blueprint, life: 600, dead: false });
+      this.msg('Something valuable was buried in that wreck.', '#d39bff');
+    }
+  }
+
+  private collide(): void {
+    for (const s of this.ships) {
+      if (s.dead) continue;
+      for (const r of this.rocks) {
+        const min = r.radius * 0.85 + s.stats.radius * 0.6;
+        const dx = s.pos.x - r.pos.x;
+        const dy = s.pos.y - r.pos.y;
+        if (dx * dx + dy * dy >= min * min) continue;
+        const n = norm({ x: dx, y: dy });
+        s.pos = add(r.pos, scale(n, min));
+        const vn = dot(s.vel, n);
+        if (vn < 0) {
+          s.vel = sub(s.vel, scale(n, vn * 1.5));
+          if (-vn > 170) this.damageShip(s, (-vn - 170) * 0.15, null);
+        }
+      }
+    }
+    for (let a = 0; a < this.ships.length; a++) {
+      const A = this.ships[a];
+      if (A.dead) continue;
+      for (let b = a + 1; b < this.ships.length; b++) {
+        const B = this.ships[b];
+        if (B.dead) continue;
+        const min = (A.stats.radius + B.stats.radius) * 0.7;
+        const d = dist(A.pos, B.pos);
+        if (d >= min || d < 0.01) continue;
+        const n = scale(sub(A.pos, B.pos), 1 / d);
+        const push = (min - d) / 2;
+        A.pos = add(A.pos, scale(n, push));
+        B.pos = sub(B.pos, scale(n, push));
+      }
+    }
+  }
+
+  private updatePickups(dt: number): void {
+    const p = this.player;
+    for (const pk of this.pickups) {
+      pk.life -= dt;
+      if (pk.life <= 0) {
+        pk.dead = true;
+        continue;
+      }
+      const drag = Math.max(0, 1 - 1.5 * dt);
+      pk.vel.x *= drag;
+      pk.vel.y *= drag;
+      pk.pos.x += pk.vel.x * dt;
+      pk.pos.y += pk.vel.y * dt;
+      if (p.dead) continue;
+      const isCargo = pk.kind === 'scrap' || pk.kind === 'ore' || pk.kind === 'crystal';
+      if (isCargo && this.cargoFree() <= 0) continue;
+      const d = dist(pk.pos, p.pos);
+      if (d < TRACTOR_RANGE) {
+        const pull = scale(norm(sub(p.pos, pk.pos)), 900 * dt);
+        pk.vel.x += pull.x;
+        pk.vel.y += pull.y;
+      }
+      if (d < p.stats.radius + 10) this.collect(pk);
+    }
+  }
+
+  private collect(pk: Pickup): void {
+    const p = this.player;
+    if (pk.kind === 'blueprint') {
+      if (pk.blueprint) this.unlock(pk.blueprint);
+      pk.dead = true;
+    } else if (pk.kind === 'credits') {
+      this.cargo.credits += pk.amount;
+      floatText(this, p.pos, `+${pk.amount} cr`, RESOURCE_INFO.credits.color);
+      pk.dead = true;
+    } else {
+      const take = Math.min(this.cargoFree(), pk.amount);
+      if (take <= 0) return;
+      this.addCargo(pk.kind, take);
+      floatText(this, p.pos, `+${take} ${RESOURCE_INFO[pk.kind].name}`, RESOURCE_INFO[pk.kind].color);
+      pk.amount -= take;
+      if (pk.amount <= 0) pk.dead = true;
+    }
+  }
+
+  private checkPois(): void {
+    for (const poi of this.pois) {
+      const inside = dist(this.player.pos, poi.pos) < poi.radius;
+      if (inside && !poi.inside) {
+        if (!poi.known) this.msg(`Discovered: ${poi.name}`, poi.color);
+        poi.known = true;
+        this.bus.emit({ type: 'reached', poi: poi.id });
+      }
+      poi.inside = inside;
+    }
+  }
+
+  // ---------------------------------------------------------------- combat outcomes
+
+  damageShip(ship: Ship, amount: number, from: Ship | null): void {
+    if (ship.dead) return;
+    if (from?.isPlayer && !ship.isPlayer && !this.rep.hostile('player', ship.faction) && ship.faction !== 'rust') {
+      this.rep.change(ship.faction, -1);
+      this.warn(`ff-${ship.faction}`, `You're firing on the ${FACTIONS[ship.faction].name}! Your standing is dropping.`, '#ff9a5e', 5);
+    }
+    if (ship.applyDamage(amount, from, this.time)) this.shipDestroyed(ship, from);
+  }
+
+  private shipDestroyed(ship: Ship, by: Ship | null): void {
+    explosion(this, ship.pos, ship.modules.length, scale(ship.vel, 0.5));
+    if (ship.isPlayer) {
+      this.playerDied();
+      return;
+    }
+    dropLoot(this, ship);
+    const byPlayer = !!by?.isPlayer;
+    if (byPlayer) this.rep.playerKilled(ship.faction);
+    this.bus.emit({ type: 'killed', faction: ship.faction, byPlayer, shipName: ship.name });
+  }
+
+  private playerDied(): void {
+    for (const r of CARGO_RESOURCES) {
+      if (this.cargo[r] > 0) spawnPickups(this, this.player.pos, r, this.cargo[r]);
+      this.cargo[r] = 0;
+    }
+    this.cargo.credits = Math.floor(this.cargo.credits * 0.9);
+    this.deathTimer = 1.8;
+  }
+
+  respawn(): void {
+    const p = this.player;
+    const st = this.lastStation ? this.station(this.lastStation) : undefined;
+    p.pos = st ? add(st.pos, fromAngle(Math.PI / 2, st.radius + 90)) : { ...START_POS };
+    p.vel = { x: 0, y: 0 };
+    p.dead = false;
+    p.hull = p.stats.maxHull;
+    p.shield = p.stats.maxShield;
+    p.lastAttacker = null;
+    // Clear the welcoming committee.
+    for (const s of this.ships) {
+      if (!s.isPlayer && this.rep.hostile('player', s.faction) && dist(s.pos, p.pos) < 1500 && !s.questTag) s.dead = true;
+    }
+    this.camera.pos = { ...p.pos };
+    this.ui.show('none');
+    this.msg('MOTH: I rebuilt you from backups. Please stop dying, it is expensive.', '#8fe3ff');
+  }
+
+  // ---------------------------------------------------------------- docking & building
+
+  nearestDockable(): Station | null {
+    let best: Station | null = null;
+    let bd = Infinity;
+    for (const st of this.stations) {
+      const d = dist(st.pos, this.player.pos) - st.radius;
+      if (d < DOCK_RANGE && d < bd) {
+        bd = d;
+        best = st;
+      }
+    }
+    return best;
+  }
+
+  private tryDock(): void {
+    const st = this.nearestDockable();
+    if (!st) return;
+    if (this.rep.hostile('player', st.faction)) {
+      this.msg(`${st.name} refuses docking clearance. Their guns are warming up.`, '#ff4d5e');
+      return;
+    }
+    this.dockedAt = st;
+    this.lastStation = st.id;
+    this.player.vel = { x: 0, y: 0 };
+    this.ui.show('station');
+    this.bus.emit({ type: 'docked', station: st.id });
+    this.save();
+  }
+
+  undock(): void {
+    this.dockedAt = null;
+    this.ui.show('none');
+  }
+
+  hostilesNear(radius: number): boolean {
+    return this.ships.some((s) => !s.dead && this.rep.hostile('player', s.faction) && dist(s.pos, this.player.pos) < radius);
+  }
+
+  private tryBuild(): void {
+    if (this.hostilesNear(BUILD_SAFE_RADIUS)) {
+      this.msg('MOTH: Construction drones refuse to deploy with hostiles nearby.', '#ff9a5e');
+      return;
+    }
+    this.ui.build.enter();
+  }
+
+  // ---------------------------------------------------------------- inventory
+
+  cargoUsed(): number {
+    return this.cargo.scrap + this.cargo.ore + this.cargo.crystal;
+  }
+
+  cargoFree(): number {
+    return Math.max(0, this.player.stats.cargo - this.cargoUsed());
+  }
+
+  addCargo(res: CargoResource, n: number): void {
+    this.cargo[res] += n;
+    this.bus.emit({ type: 'collected', resource: res, amount: n });
+  }
+
+  canAfford(cost: Cost): boolean {
+    return Object.entries(cost).every(([r, n]) => this.cargo[r as Resource] >= (n ?? 0));
+  }
+
+  pay(cost: Cost): void {
+    for (const [r, n] of Object.entries(cost)) this.cargo[r as Resource] -= n ?? 0;
+  }
+
+  unlock(type: ModuleType): void {
+    if (this.unlocked.has(type)) return;
+    this.unlocked.add(type);
+    this.msg(`Blueprint acquired: ${MODULES[type].name}`, '#d39bff');
+    if (this.player) floatText(this, this.player.pos, `Blueprint: ${MODULES[type].name}`, '#d39bff');
+  }
+
+  // ---------------------------------------------------------------- lookups & messaging
+
+  station(id: string): Station | undefined {
+    return this.stations.find((s) => s.id === id);
+  }
+
+  poi(id: string): POI | undefined {
+    return this.pois.find((p) => p.id === id);
+  }
+
+  msg(text: string, color = '#c3ccd6'): void {
+    this.ui.hud.push(text, color);
+  }
+
+  /** A message that won't repeat more often than every `cooldown` seconds. */
+  warn(key: string, text: string, color: string, cooldown: number): void {
+    const now = performance.now() / 1000;
+    if ((this.warnAt[key] ?? -Infinity) + cooldown > now) return;
+    this.warnAt[key] = now;
+    this.msg(text, color);
+  }
+}

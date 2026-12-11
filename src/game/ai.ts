@@ -1,0 +1,155 @@
+import { Vec, add, angleTo, clamp, dist, fromAngle, scale, sub, wrapAngle, len } from '../core/vec';
+import { rng } from '../core/rng';
+import { fireWeapons } from './combat';
+import type { Game } from './game';
+import type { Rock } from './entities';
+import type { Ship } from './ship';
+
+export type AIRole = 'raider' | 'miner' | 'guard' | 'husk';
+
+export interface AIState {
+  role: AIRole;
+  home: Vec;
+  wander: Vec;
+  /** How far from home the ship roams when idle. */
+  roam: number;
+  target: Ship | null;
+  retarget: number;
+  aggroRange: number;
+  fleeing: boolean;
+  fleeChecked: boolean;
+  mineTarget: Rock | null;
+  mineTimer: number;
+}
+
+export function makeAI(role: AIRole, home: Vec): AIState {
+  const roam = role === 'guard' ? 500 : role === 'miner' ? 1400 : 1000;
+  return {
+    role,
+    home: { ...home },
+    wander: add(home, fromAngle(rng.range(0, Math.PI * 2), rng.range(100, roam))),
+    roam,
+    target: null,
+    retarget: rng.range(0, 0.5),
+    aggroRange: role === 'husk' ? 1100 : role === 'miner' ? 500 : 900,
+    fleeing: false,
+    fleeChecked: false,
+    mineTarget: null,
+    mineTimer: 0,
+  };
+}
+
+function steer(ship: Ship, angle: number, thrust: number): void {
+  const diff = wrapAngle(angle - ship.angle);
+  ship.control.turn = clamp(diff * 3, -1, 1);
+  ship.control.thrust = Math.abs(diff) < 0.8 ? thrust : thrust * 0.2;
+}
+
+function pickTarget(game: Game, ship: Ship, ai: AIState): Ship | null {
+  // Retaliate against whoever shot us recently, friend or not.
+  const atk = ship.lastAttacker;
+  if (atk && !atk.dead && game.time - ship.lastAttackedAt < 8 && dist(atk.pos, ship.pos) < ai.aggroRange * 1.5) {
+    return atk;
+  }
+  // Allied factions jump in to defend the player.
+  if (game.rep.allied(ship.faction)) {
+    const p = game.player;
+    const pa = p.lastAttacker;
+    if (!p.dead && pa && !pa.dead && pa.faction !== ship.faction && game.time - p.lastAttackedAt < 6 && dist(pa.pos, ship.pos) < ai.aggroRange * 1.5) {
+      return pa;
+    }
+  }
+  let best: Ship | null = null;
+  let bd = ai.aggroRange;
+  for (const o of game.ships) {
+    if (o === ship || o.dead || !game.rep.hostile(ship.faction, o.faction)) continue;
+    const d = dist(o.pos, ship.pos);
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best;
+}
+
+function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
+  const d = dist(ship.pos, target.pos);
+  const range = ship.stats.weaponRange || 300;
+
+  if (!ai.fleeChecked && ai.role === 'raider' && ship.hull < ship.stats.maxHull * 0.25) {
+    ai.fleeChecked = true;
+    ai.fleeing = rng.chance(0.4);
+  }
+  if (ai.fleeing) {
+    steer(ship, angleTo(target.pos, ship.pos), 1);
+    if (d > ai.aggroRange * 1.4) {
+      ai.target = null;
+      ai.fleeing = false;
+    }
+    return;
+  }
+
+  const desired = ai.role === 'husk' ? range * 0.35 : range * 0.65;
+  const toTarget = angleTo(ship.pos, target.pos);
+  if (d > desired) steer(ship, toTarget, 1);
+  else if (d < desired * 0.6) steer(ship, toTarget + Math.PI * 0.65, 0.8); // break off and circle
+  else steer(ship, toTarget + Math.PI * 0.5, 0.5); // strafe
+
+  if (d < range * 1.02) {
+    const lead = add(target.pos, scale(sub(target.vel, ship.vel), d / 800));
+    fireWeapons(game, ship, lead);
+  }
+}
+
+function wander(ship: Ship, ai: AIState, speed = 0.5): void {
+  if (dist(ship.pos, ai.wander) < 120) {
+    ai.wander = add(ai.home, fromAngle(rng.range(0, Math.PI * 2), rng.range(100, ai.roam)));
+  }
+  steer(ship, angleTo(ship.pos, ai.wander), speed);
+}
+
+function mine(game: Game, ship: Ship, ai: AIState, dt: number): void {
+  ai.mineTimer -= dt;
+  if (!ai.mineTarget || ai.mineTarget.dead || ai.mineTimer <= 0) {
+    ai.mineTimer = rng.range(20, 40);
+    const options = game.rocks.filter((r) => r.kind !== 'wreck' && dist(r.pos, ai.home) < ai.roam);
+    ai.mineTarget = options.length ? rng.pick(options) : null;
+  }
+  const rock = ai.mineTarget;
+  if (!rock) {
+    wander(ship, ai);
+    return;
+  }
+  const d = dist(ship.pos, rock.pos);
+  const standoff = rock.radius + 90;
+  if (d > standoff) {
+    steer(ship, angleTo(ship.pos, rock.pos), d > standoff * 2 ? 0.7 : 0.3);
+    return;
+  }
+  // Hold position and cut.
+  steer(ship, angleTo(ship.pos, rock.pos), len(ship.vel) > 20 ? -0.4 : 0);
+  const miner = ship.modules.find((m) => m.type === 'miner');
+  if (miner) {
+    const from = ship.moduleWorldPos(miner);
+    const dir = angleTo(from, rock.pos);
+    ship.beam = { from, to: add(from, fromAngle(dir, Math.max(0, dist(from, rock.pos) - rock.radius * 0.8))), color: '#ffcf7d' };
+  }
+}
+
+export function updateAI(game: Game, ship: Ship, dt: number): void {
+  const ai = ship.ai;
+  if (!ai) return;
+  ship.control.thrust = 0;
+  ship.control.turn = 0;
+
+  if (ai.target && (ai.target.dead || dist(ai.target.pos, ship.pos) > ai.aggroRange * 1.8)) ai.target = null;
+  ai.retarget -= dt;
+  if (ai.retarget <= 0 && !ai.fleeing) {
+    ai.retarget = rng.range(0.4, 0.8);
+    ai.target = pickTarget(game, ship, ai);
+  }
+
+  if (ai.target) engage(game, ship, ai, ai.target);
+  else if (ai.role === 'miner') mine(game, ship, ai, dt);
+  else wander(ship, ai, ai.role === 'guard' ? 0.35 : 0.5);
+}
