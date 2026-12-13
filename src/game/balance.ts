@@ -4,6 +4,9 @@
  * NPC gunnery: AI ships are worse shots than the player. They fire less often, scatter more and lead a moving
  * target imperfectly, so flying around makes you harder to hit. It applies to every AI ship, friend or foe.
  *
+ * Reaver packs: a wingman hangs back until the ship ahead of it is destroyed (or it's shot, or this many seconds
+ * pass), so the player meets a pack one ship at a time.
+ *
  * Field repair: MOTH patches the player's hull between fights. It waits until nothing has hit you for a few
  * seconds; a station repairs the rest at once.
  */
@@ -15,6 +18,8 @@ export const BALANCE = {
   /** How far ahead of a moving target NPCs aim, as a share of a perfect lead: a random pick per shot. */
   npcLeadMin: 0.5,
   npcLeadMax: 1.0,
+  /** Most seconds a Reaver wingman waits after its pack engages, per place in the queue. */
+  wingmanWait: 15,
   /** Seconds without taking damage before field repair starts. */
   repairDelay: 6,
   /** Hull restored per second during field repair, as a share of max hull. */

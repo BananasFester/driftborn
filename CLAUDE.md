@@ -10,6 +10,9 @@ Design, story and roadmap live in `docs/DESIGN.md`. Keep it updated when adding 
 - `npm run build`: typecheck and bundle
 - `tools/device.html?w=844&h=390` (dev server): the game in a phone-sized frame, forced into phone mode
 - `tools/make-icons.sh`: re-render `public/icons/*` from the game's art with headless Chrome (needs the dev server)
+- `tools/fightsim.ts`: headless fight simulator for balance work. From the dev console:
+  `sim = await import('/tools/fightsim.ts')`, then `sim.batch({ build: sim.BUILDS.m7, foes: 'pairs' }, 60)` for win
+  rate and hull left (see the file's header for pilots, builds and foes). Reload the page after a code change first.
 
 In dev, `window.game` exposes the `Game` instance for console poking (for example `game.cargo.scrap = 500`),
 `window.audio` the sound system (`audio.debug()` for its state, `audio.level()` for the output level in dBFS), and
@@ -40,7 +43,7 @@ src/
     game.ts      Game: owns all state, the frame loop, player control, docking, inventory, save/load
     ship.ts      Ship + module grid + stats computed from modules (computeStats)
     modules.ts   MODULE definitions (stats, costs, weapon defs)  <- add new modules here
-    balance.ts   difficulty knobs: NPC gunnery (fire rate, scatter, lead) and the player's field repair
+    balance.ts   difficulty knobs: NPC gunnery (fire rate, scatter, lead), Reaver pack staging, field repair
     templates.ts NPC ship layouts                                <- add new enemy designs here
     factions.ts  faction info + Reputation (hostility rules)
     ai.ts        NPC behaviour (raider / miner / guard / husk roles)
@@ -77,10 +80,12 @@ src/
 - **Quest `setup`** runs on quest start *and* on save-load for active quests. Spawn quest targets there and make it idempotent using `state.progress`. Tag spawned ships with `questTag`.
 - **Story flags** (`game.flags`) gate spawner pressure and world state (`reaverPressure`, `rustAwake`, `act1Complete`).
 - **Balance:** tune fights in `game/balance.ts`, not per weapon: NPCs fire `npcFireRate` as often as the player with
-  `npcScatter` times the spread, and lead imperfectly. A quest that sends several ships at a newcomer stages them with
-  `ai.holdFor` / `ai.holdUntil` (a wingman circles out of range until its leader dies), as Uninvited Guests does.
-  Check a balance change by simulating the fight rather than by feel: run many headless fights with
-  `game.update(dt)` and a scripted pilot, and compare win rates and hull left before and after.
+  `npcScatter` times the spread, and lead a moving target imperfectly (they always allow for their own motion).
+  Groups are staged with `staggerWingmen` (ai.ts): each wingman circles out of range until the ship ahead of it dies,
+  it's shot, or its wait runs out. Reaver packs do this (`wingmanWait`), and so does Uninvited Guests. Pack sizes by
+  story stage are in `reaverPack` (spawner.ts). Quest targets (`questTag`) never flee.
+  Check a balance change by simulating the fight rather than by feel, with `tools/fightsim.ts`: compare win rates
+  and hull left before and after, for good, average and poor aim.
 - **Ship-local space:** +x is the bow. Module cells are `CELL` (20) world units apart. The core is at (0,0).
 - **Art is procedural and cached.** Ship sprites are keyed by layout + style (`shipSprite`), rocks by id, stations by id, so generation cost is paid once. A new module type needs an entry in `MODULE_ART` (shipArt.ts). Faction looks live in `PALETTES`. Light comes from the upper left everywhere; keep new art consistent with that.
   Mining carves rocks: each cut is a `Scar` on the `Rock`, cut out of the cached sprite (and replayed if the sprite

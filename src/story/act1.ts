@@ -1,5 +1,6 @@
 import { add, fromAngle } from '../core/vec';
 import { rng } from '../core/rng';
+import { staggerWingmen } from '../game/ai';
 import { spawnGroup } from '../game/spawner';
 import type { TemplateId } from '../game/templates';
 import type { QuestDef } from './quests';
@@ -13,7 +14,7 @@ import type { QuestDef } from './quests';
 
 const MOTH = 'MOTH';
 /** Seconds the second Reaver scout in "Uninvited Guests" hangs back before joining the fight. */
-const M4_WINGMAN_WAIT = 25;
+const M4_WINGMAN_WAIT = 40;
 const ILSA = 'Ilsa Varga';
 
 export const ACT1_QUESTS: QuestDef[] = [
@@ -91,10 +92,7 @@ export const ACT1_QUESTS: QuestDef[] = [
         s.ai!.aggroRange = 2000;
       }
       // The second scout waits its turn: it joins when the first goes down, after a while, or once it's shot.
-      if (ships.length > 1) {
-        ships[1].ai!.holdFor = ships[0];
-        ships[1].ai!.holdUntil = g.time + M4_WINGMAN_WAIT;
-      }
+      staggerWingmen(ships, M4_WINGMAN_WAIT);
     },
     outro: [
       { speaker: MOTH, text: 'Both contacts neutralized. Your aim is better than your docking, I expect.' },
@@ -142,6 +140,7 @@ export const ACT1_QUESTS: QuestDef[] = [
       { speaker: ILSA, text: 'The Reavers run out of a dead moonlet called Gallows Rock, past the eastern belt.' },
       { speaker: ILSA, text: 'I\'m not asking you to storm it. Just make them bleed. Five ships.' },
       { speaker: MOTH, text: 'Note: killing Reavers will make the Reavers dislike us. I mention this for completeness.' },
+      { speaker: MOTH, text: 'Also note: they hunt in pairs now. One gun will not be enough. Haven sells reactor schematics, and a reactor would power a second blaster.' },
     ],
     setup: (g) => {
       g.flags.reaverPressure = true;

@@ -609,10 +609,20 @@ export class Game {
 
   // ---------------------------------------------------------------- combat outcomes
 
-  /** MOTH's field repair: the hull mends slowly once nothing has hit the ship for a while. */
+  /**
+   * MOTH's field repair: the hull mends slowly once nothing has hit the ship for a while. It starts when MOTH
+   * announces it (after Cold Start: the game opens on a battered ship) and stops while docked, where the station
+   * repairs for credits.
+   */
   repairing(): boolean {
     const p = this.player;
-    return !p.dead && p.hull < p.stats.maxHull && this.time - p.damagedAt > BALANCE.repairDelay;
+    return (
+      !p.dead &&
+      !this.dockedAt &&
+      p.hull < p.stats.maxHull &&
+      this.time - p.damagedAt > BALANCE.repairDelay &&
+      this.quests.isComplete('m1_wake')
+    );
   }
 
   damageShip(ship: Ship, amount: number, from: Ship | null): void {

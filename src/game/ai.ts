@@ -24,10 +24,13 @@ export interface AIState {
   mineTarget: Rock | null;
   mineTimer: number;
   /**
-   * A wingman waiting its turn: it circles outside weapons range until this ship is destroyed, `holdUntil`
-   * (game time) passes, or someone shoots it. Used to stage fights, so a newcomer meets one ship at a time.
+   * A wingman waiting its turn: it circles outside weapons range until this ship is destroyed, `holdWait`
+   * seconds pass after it first engages, or someone shoots it. Stages fights, so the player meets a pack one
+   * ship at a time. Set with `staggerWingmen`.
    */
   holdFor: Ship | null;
+  holdWait: number;
+  /** When the wait runs out (game time); 0 until the wingman first engages. */
   holdUntil: number;
 }
 
@@ -46,6 +49,7 @@ export function makeAI(role: AIRole, home: Vec): AIState {
     mineTarget: null,
     mineTimer: 0,
     holdFor: null,
+    holdWait: 0,
     holdUntil: 0,
   };
 }
@@ -87,7 +91,8 @@ function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
   const d = dist(ship.pos, target.pos);
   const range = ship.stats.weaponRange || 300;
 
-  if (!ai.fleeChecked && ai.role === 'raider' && ship.hull < ship.stats.maxHull * 0.25) {
+  // Quest targets fight to the end: one that ran off would leave the player hunting for it.
+  if (!ai.fleeChecked && ai.role === 'raider' && !ship.questTag && ship.hull < ship.stats.maxHull * 0.25) {
     ai.fleeChecked = true;
     ai.fleeing = rng.chance(0.4);
   }
@@ -102,6 +107,7 @@ function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
 
   const toTarget = angleTo(ship.pos, target.pos);
   if (ai.holdFor) {
+    if (!ai.holdUntil) ai.holdUntil = game.time + ai.holdWait;
     const shotAt = !!ship.lastAttacker && game.time - ship.lastAttackedAt < 4;
     if (ai.holdFor.dead || game.time > ai.holdUntil || shotAt) {
       ai.holdFor = null;
@@ -120,10 +126,25 @@ function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
   else steer(ship, toTarget + Math.PI * 0.5, 0.5); // strafe
 
   if (d < range * 1.02) {
-    // Shots carry half the shooter's velocity (see spawnProjectile). NPCs lead by a random share of the right
-    // amount, so a target that keeps moving is hard to hit.
-    const t = (d / shotSpeed(ship)) * rng.range(BALANCE.npcLeadMin, BALANCE.npcLeadMax);
-    fireWeapons(game, ship, add(target.pos, scale(sub(target.vel, scale(ship.vel, 0.5)), t)));
+    // Shots carry half the shooter's velocity (see spawnProjectile), which a gunner always allows for. The
+    // target's motion is another matter: NPCs lead it by a random share of the right amount, so a target that
+    // keeps moving is hard to hit and one that sits still is not.
+    const t = d / shotSpeed(ship);
+    const lead = rng.range(BALANCE.npcLeadMin, BALANCE.npcLeadMax);
+    fireWeapons(game, ship, add(target.pos, scale(sub(scale(target.vel, lead), scale(ship.vel, 0.5)), t)));
+  }
+}
+
+/**
+ * Each ship after the first waits for the one ahead of it to die before joining in, for at most `wait` seconds
+ * more than the one ahead (see AIState.holdFor).
+ */
+export function staggerWingmen(ships: Ship[], wait: number): void {
+  for (let i = 1; i < ships.length; i++) {
+    const ai = ships[i].ai!;
+    ai.holdFor = ships[i - 1];
+    ai.holdWait = wait * i;
+    ai.holdUntil = 0;
   }
 }
 

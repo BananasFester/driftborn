@@ -1,6 +1,7 @@
 import { Vec, add, dist, fromAngle } from '../core/vec';
 import { rng } from '../core/rng';
-import { makeAI, AIRole } from './ai';
+import { makeAI, staggerWingmen, AIRole } from './ai';
+import { BALANCE } from './balance';
 import { WORLD_RADIUS } from './constants';
 import type { Game } from './game';
 import { Ship } from './ship';
@@ -40,6 +41,26 @@ export function spawnGroup(
   );
 }
 
+export type PackStage = 'lone' | 'pairs' | 'packs';
+
+/**
+ * Who flies together, by story progress. `lone`: single scouts, until the player starts thinning the Reavers out
+ * (a raider outguns the one-blaster ship of the early quests). `pairs` (during Clipping Wings): one or two ships,
+ * never two raiders. `packs` (once Clipping Wings has paid out the shield blueprint): up to three, raiders mostly,
+ * and brutes once the Rust is awake.
+ */
+export function reaverPack(stage: PackStage, rustAwake: boolean): TemplateId[] {
+  if (stage === 'packs') {
+    const pool: TemplateId[] = ['reaver_scout', 'reaver_raider', 'reaver_raider', ...(rustAwake ? (['reaver_brute'] as TemplateId[]) : [])];
+    return Array.from({ length: rng.int(1, 3) }, () => rng.pick(pool));
+  }
+  if (stage === 'lone') return ['reaver_scout'];
+  const pool: TemplateId[] = ['reaver_scout', 'reaver_scout', 'reaver_raider'];
+  const pack = Array.from({ length: rng.int(1, 2) }, () => rng.pick(pool));
+  if (pack.length === 2 && pack[0] === 'reaver_raider' && pack[1] === 'reaver_raider') pack[1] = 'reaver_scout';
+  return pack;
+}
+
 /** Keeps the sector populated, scaling pressure with story progress. */
 export class Spawner {
   private timer = 4;
@@ -58,12 +79,9 @@ export class Spawner {
     if (count('reavers') < reaverCap) {
       const pos = this.findSpawnPoint(game, 1800);
       if (pos) {
-        const pool: TemplateId[] = flag('reaverPressure')
-          ? ['reaver_scout', 'reaver_raider', 'reaver_raider', ...(flag('rustAwake') ? (['reaver_brute'] as TemplateId[]) : [])]
-          : ['reaver_scout', 'reaver_scout', 'reaver_raider'];
-        // Lone ships until the player starts thinning them out (Clipping Wings), then packs.
-        const n = flag('reaverPressure') ? rng.int(1, 3) : 1;
-        spawnGroup(game, Array.from({ length: n }, () => rng.pick(pool)), 'reavers', pos, 0, 120, 'raider');
+        const stage: PackStage = q.isComplete('m7_reavers') ? 'packs' : flag('reaverPressure') ? 'pairs' : 'lone';
+        const ships = spawnGroup(game, reaverPack(stage, flag('rustAwake')), 'reavers', pos, 0, 120, 'raider');
+        staggerWingmen(ships, BALANCE.wingmanWait);
       }
     }
 
