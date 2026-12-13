@@ -145,6 +145,15 @@ kbd {
   font-size: 13px;
   pointer-events: none;
 }
+.hud-repair {
+  color: #7dffb2;
+  animation: hud-repair 1.6s ease-in-out infinite;
+}
+@keyframes hud-repair {
+  50% {
+    opacity: 0.5;
+  }
+}
 .hud-row {
   display: flex;
   align-items: center;

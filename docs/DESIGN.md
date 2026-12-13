@@ -32,6 +32,10 @@ All characters, factions, story and art are original.
   breaks apart (a wreck into hull sections).
 - **Build** (B): place modules on a grid attached to your core. Costs resources. Removing refunds 50%.
 - **Fight**: turret weapons aim at the cursor. Destroyed ships drop scrap, credits, sometimes blueprints.
+  NPC gunners are sloppier than you: they fire less often, scatter wider and lead a moving target badly, so
+  flying around makes you harder to hit.
+- **Repair**: MOTH patches the hull a little at a time once nothing has hit you for 6 seconds (under a minute
+  from half to full). Docking repairs at once, for credits.
 - **Dock** (E) at friendly stations: sell cargo, repair, buy blueprints, save.
 - **Jettison** (C, or the Cargo readout on touch): dump cargo out of a full hold to make room. It's lost for good.
 - **Reputation**: per-faction standing from -100 to 100. Hostile at -25 or lower, Allied at 50 or higher.
@@ -129,10 +133,12 @@ recordings; there are no synth beeps.
 1. **Cold Start**: wake up; cut 15 scrap from the wreckage.
 2. **Learning to Walk**: fit two thrusters.
 3. **Teeth**: MOTH rebuilds a blaster schematic; fit one.
-4. **Uninvited Guests**: two Reaver scouts arrive; destroy them.
+4. **Uninvited Guests**: two Reaver scouts arrive; destroy them. The second hangs back out of range until the
+   first goes down (or 25 s pass, or you shoot it), so the first fight is one at a time.
 5. **Signal in the Dark**: follow a beacon to Haven Outpost and dock.
 6. **Earn Your Keep**: mine 40 ore for the Guild.
-7. **Clipping Wings**: destroy 5 Reavers. Reward: shield blueprint.
+7. **Clipping Wings**: destroy 5 Reavers. Reward: shield blueprint. Until this quest, Reavers roam alone;
+   from here on they come in packs of up to three.
 8. **The Quiet Wreck**: investigate the Hollow, where a Guild survey crew went silent.
 9. **Rust**: the wreck wakes up. Destroy 4 Rust husks.
 10. **Bad News Travels**: report to Ilsa.

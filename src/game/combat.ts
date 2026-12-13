@@ -1,5 +1,6 @@
 import { Vec, add, angleTo, dist, fromAngle, scale } from '../core/vec';
 import { rng } from '../core/rng';
+import { BALANCE } from './balance';
 import { MODULES, WeaponDef } from './modules';
 import type { Game } from './game';
 import type { Ship } from './ship';
@@ -29,21 +30,26 @@ export function spawnProjectile(
   });
 }
 
-/** Fire every ready weapon on the ship at a world point. Weapons are turrets: they aim independently. */
+/**
+ * Fire every ready weapon on the ship at a world point. Weapons are turrets: they aim independently. NPC
+ * gunners fire less often and scatter more than the player (see BALANCE).
+ */
 export function fireWeapons(game: Game, ship: Ship, target: Vec): void {
   ship.aim = target;
   ship.aimAt = game.time;
+  const npc = !ship.isPlayer;
   for (const m of ship.modules) {
     const def = MODULES[m.type].weapon;
     if (!def || m.cooldown > 0) continue;
     const origin = ship.moduleWorldPos(m);
-    if (!ship.isPlayer && dist(origin, target) > def.range * 1.05) continue;
-    const a = angleTo(origin, target) + rng.range(-def.spread, def.spread);
+    if (npc && dist(origin, target) > def.range * 1.05) continue;
+    const scatter = def.spread * (npc ? BALANCE.npcScatter : 1);
+    const a = angleTo(origin, target) + rng.range(-scatter, scatter);
     spawnProjectile(game, origin, a, def, ship.faction, ship, ship.vel);
     const sound = m.type === 'cannon' ? 'cannon' : 'blaster';
     if (ship.isPlayer) audio.sfx(sound);
     else audio.sfxAt(sound, origin, 0.6);
-    m.cooldown = def.cooldown * rng.range(0.9, 1.1);
+    m.cooldown = (def.cooldown * rng.range(0.9, 1.1)) / (npc ? BALANCE.npcFireRate : 1);
     burst(game, add(origin, fromAngle(a, 6)), def.color, 2, 80, 0.12, 2, ship.vel);
     flash(game, add(origin, fromAngle(a, m.type === 'cannon' ? 16 : 12)), def.color, def.size * 4 + 6, 0.08, ship.vel);
   }

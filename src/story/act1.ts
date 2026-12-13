@@ -12,6 +12,8 @@ import type { QuestDef } from './quests';
  */
 
 const MOTH = 'MOTH';
+/** Seconds the second Reaver scout in "Uninvited Guests" hangs back before joining the fight. */
+const M4_WINGMAN_WAIT = 25;
 const ILSA = 'Ilsa Varga';
 
 export const ACT1_QUESTS: QuestDef[] = [
@@ -28,7 +30,11 @@ export const ACT1_QUESTS: QuestDef[] = [
       { speaker: MOTH, text: 'Life support is holding. The mining laser still works.' },
       { speaker: MOTH, text: '{mineIntro}' },
     ],
-    outro: [{ speaker: MOTH, text: 'Excellent. Scrap is the universal language out here. Now let us teach this hull to walk.' }],
+    outro: [
+      { speaker: MOTH, text: 'Excellent. Scrap is the universal language out here.' },
+      { speaker: MOTH, text: 'I am patching the hull with the leftovers, a little at a time. Getting shot interrupts me, so please avoid that.' },
+      { speaker: MOTH, text: 'Now let us teach this hull to walk.' },
+    ],
     next: ['m2_thrusters'],
   },
   {
@@ -72,6 +78,7 @@ export const ACT1_QUESTS: QuestDef[] = [
     objectives: [{ kind: 'kill', faction: 'reavers', amount: 2 }],
     intro: [
       { speaker: MOTH, text: 'Two contacts, closing fast. Ashen Reaver colors. They want what is left of us.' },
+      { speaker: MOTH, text: 'Only one is coming in. The other is hanging back to see how this goes. Make it go badly.' },
       { speaker: MOTH, text: '{fire}' },
     ],
     setup: (g, st) => {
@@ -82,6 +89,11 @@ export const ACT1_QUESTS: QuestDef[] = [
         s.questTag = 'm4_scouts';
         s.ai!.target = g.player;
         s.ai!.aggroRange = 2000;
+      }
+      // The second scout waits its turn: it joins when the first goes down, after a while, or once it's shot.
+      if (ships.length > 1) {
+        ships[1].ai!.holdFor = ships[0];
+        ships[1].ai!.holdUntil = g.time + M4_WINGMAN_WAIT;
       }
     },
     outro: [

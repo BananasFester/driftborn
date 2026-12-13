@@ -96,6 +96,7 @@ export class Hud {
     this.set(
       this.status,
       `<div>${Math.ceil(p.hull)}/${s.maxHull} hull${s.maxShield ? ` · ${Math.ceil(p.shield)}/${s.maxShield} shield` : ''}</div>
+       ${g.repairing() ? '<div class="hud-repair">Repairing hull</div>' : ''}
        <div>${res}</div>`,
     );
     this.set(this.cargoFill, `${g.cargoUsed()}/${s.cargo}`);

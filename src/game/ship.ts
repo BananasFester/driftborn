@@ -145,6 +145,8 @@ export class Ship {
   hitFlash = 0;
   lastAttacker: Ship | null = null;
   lastAttackedAt = -999;
+  /** When anything last damaged the ship, collisions included (game time). */
+  damagedAt = -999;
   /** A mining beam this frame. `hot`: it's touching rock (a molten spot where it cuts). */
   beam: { from: Vec; to: Vec; color: string; hot?: boolean } | null = null;
   /** Where the turrets point (world space) and when that was last set. Render-only. */
@@ -201,6 +203,7 @@ export class Ship {
     if (this.dead) return false;
     this.shieldDelay = 2.5;
     this.hitFlash = 0.1;
+    this.damagedAt = now;
     if (from && from !== this) {
       this.lastAttacker = from;
       this.lastAttackedAt = now;

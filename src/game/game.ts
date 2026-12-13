@@ -10,6 +10,7 @@ import { hints } from '../ui/controls';
 import { TouchControls } from '../ui/touch';
 import { UI } from '../ui/ui';
 import { updateAI } from './ai';
+import { BALANCE } from './balance';
 import { fireWeapons, updateProjectiles, updateStationGuns } from './combat';
 import { BUILD_SAFE_RADIUS, DOCK_RANGE, TRACTOR_RANGE, WORLD_RADIUS } from './constants';
 import type { FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
@@ -291,6 +292,7 @@ export class Game {
     if (!p.dead) {
       this.checkPois();
       if (p.hull < p.stats.maxHull * 0.25 && this.time - p.lastAttackedAt < 3) audio.sfx('alarm');
+      if (this.repairing()) p.hull = Math.min(p.stats.maxHull, p.hull + p.stats.maxHull * BALANCE.repairRate * dt);
       const r = len(p.pos);
       if (r > WORLD_RADIUS) {
         const n = norm(p.pos);
@@ -606,6 +608,12 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- combat outcomes
+
+  /** MOTH's field repair: the hull mends slowly once nothing has hit the ship for a while. */
+  repairing(): boolean {
+    const p = this.player;
+    return !p.dead && p.hull < p.stats.maxHull && this.time - p.damagedAt > BALANCE.repairDelay;
+  }
 
   damageShip(ship: Ship, amount: number, from: Ship | null): void {
     if (ship.dead) return;

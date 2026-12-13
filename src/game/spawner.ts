@@ -61,7 +61,8 @@ export class Spawner {
         const pool: TemplateId[] = flag('reaverPressure')
           ? ['reaver_scout', 'reaver_raider', 'reaver_raider', ...(flag('rustAwake') ? (['reaver_brute'] as TemplateId[]) : [])]
           : ['reaver_scout', 'reaver_scout', 'reaver_raider'];
-        const n = rng.int(1, flag('reaverPressure') ? 3 : 2);
+        // Lone ships until the player starts thinning them out (Clipping Wings), then packs.
+        const n = flag('reaverPressure') ? rng.int(1, 3) : 1;
         spawnGroup(game, Array.from({ length: n }, () => rng.pick(pool)), 'reavers', pos, 0, 120, 'raider');
       }
     }

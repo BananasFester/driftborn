@@ -1,5 +1,6 @@
 import './style.css';
 import { audio } from './audio/audio';
+import { BALANCE } from './game/balance';
 import { Game } from './game/game';
 import { initSpace } from './render/spaceArt';
 
@@ -28,5 +29,5 @@ function start(): void {
   requestAnimationFrame(loop);
 
   // Handy for poking at state from the dev console.
-  if (import.meta.env.DEV) Object.assign(window, { game, audio });
+  if (import.meta.env.DEV) Object.assign(window, { game, audio, balance: BALANCE });
 }

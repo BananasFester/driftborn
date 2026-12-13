@@ -1,9 +1,11 @@
 import { Vec, add, angleTo, clamp, dist, fromAngle, scale, sub, wrapAngle, len } from '../core/vec';
 import { rng } from '../core/rng';
+import { BALANCE } from './balance';
 import { fireWeapons } from './combat';
 import type { Game } from './game';
 import type { Rock } from './entities';
 import { beamContactFx, inView, rockSurface } from './mining';
+import { MODULES } from './modules';
 import type { Ship } from './ship';
 
 export type AIRole = 'raider' | 'miner' | 'guard' | 'husk';
@@ -21,6 +23,12 @@ export interface AIState {
   fleeChecked: boolean;
   mineTarget: Rock | null;
   mineTimer: number;
+  /**
+   * A wingman waiting its turn: it circles outside weapons range until this ship is destroyed, `holdUntil`
+   * (game time) passes, or someone shoots it. Used to stage fights, so a newcomer meets one ship at a time.
+   */
+  holdFor: Ship | null;
+  holdUntil: number;
 }
 
 export function makeAI(role: AIRole, home: Vec): AIState {
@@ -37,6 +45,8 @@ export function makeAI(role: AIRole, home: Vec): AIState {
     fleeChecked: false,
     mineTarget: null,
     mineTimer: 0,
+    holdFor: null,
+    holdUntil: 0,
   };
 }
 
@@ -90,16 +100,45 @@ function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
     return;
   }
 
-  const desired = ai.role === 'husk' ? range * 0.35 : range * 0.65;
   const toTarget = angleTo(ship.pos, target.pos);
+  if (ai.holdFor) {
+    const shotAt = !!ship.lastAttacker && game.time - ship.lastAttackedAt < 4;
+    if (ai.holdFor.dead || game.time > ai.holdUntil || shotAt) {
+      ai.holdFor = null;
+    } else {
+      const ring = range * 1.45;
+      if (d > ring * 1.2) steer(ship, toTarget, 0.8);
+      else if (d < ring * 0.85) steer(ship, toTarget + Math.PI * 0.75, 0.8);
+      else steer(ship, toTarget + Math.PI * 0.5, 0.4);
+      return;
+    }
+  }
+
+  const desired = ai.role === 'husk' ? range * 0.35 : range * 0.65;
   if (d > desired) steer(ship, toTarget, 1);
   else if (d < desired * 0.6) steer(ship, toTarget + Math.PI * 0.65, 0.8); // break off and circle
   else steer(ship, toTarget + Math.PI * 0.5, 0.5); // strafe
 
   if (d < range * 1.02) {
-    const lead = add(target.pos, scale(sub(target.vel, ship.vel), d / 800));
-    fireWeapons(game, ship, lead);
+    // Shots carry half the shooter's velocity (see spawnProjectile). NPCs lead by a random share of the right
+    // amount, so a target that keeps moving is hard to hit.
+    const t = (d / shotSpeed(ship)) * rng.range(BALANCE.npcLeadMin, BALANCE.npcLeadMax);
+    fireWeapons(game, ship, add(target.pos, scale(sub(target.vel, scale(ship.vel, 0.5)), t)));
   }
+}
+
+/** The average projectile speed of the ship's weapons. */
+function shotSpeed(ship: Ship): number {
+  let sum = 0;
+  let n = 0;
+  for (const m of ship.modules) {
+    const w = MODULES[m.type].weapon;
+    if (w) {
+      sum += w.speed;
+      n++;
+    }
+  }
+  return n ? sum / n : 900;
 }
 
 function wander(ship: Ship, ai: AIState, speed = 0.5): void {
