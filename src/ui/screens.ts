@@ -3,9 +3,10 @@ import { FACTIONS, STANDING_COLOR } from '../game/factions';
 import type { Game } from '../game/game';
 import { MODULES } from '../game/modules';
 import type { Station } from '../game/entities';
-import { CARGO_RESOURCES, FactionId, RESOURCE_INFO } from '../game/types';
+import { CARGO_RESOURCES, FactionId, ModuleType, RESOURCE_INFO, Resource } from '../game/types';
 import { controlsHtml, hints, isIPhone, isStandalone } from './controls';
 import { bar, esc } from './html';
+import { type LoreLog, logById } from '../story/lore';
 
 export function titleHtml(hasSave: boolean, confirmNew: boolean): string {
   return `
@@ -30,6 +31,7 @@ export function pauseHtml(): string {
       <div class="menu">
         <button class="btn primary" data-action="resume">Resume</button>
         <button class="btn" data-action="journal">Journal</button>
+        <button class="btn" data-action="map">Star map</button>
         <button class="btn" data-action="options">Options</button>
         <button class="btn" data-action="quit">Save and quit to title</button>
       </div>
@@ -90,7 +92,7 @@ export function cargoHtml(game: Game): string {
 }
 
 export function deadHtml(game: Game): string {
-  const st = game.lastStation ? game.station(game.lastStation) : undefined;
+  const st = game.stationSpot(game.lastStation);
   return `
     <div class="screen modal">
       <h1 class="neg">Ship destroyed</h1>
@@ -129,6 +131,15 @@ export function journalHtml(game: Game): string {
     .map((d) => `<li>${esc(d.title)}</li>`)
     .join('');
   const blueprints = [...game.unlocked].map((t) => MODULES[t].name).join(', ');
+  const ex = game.explore;
+  // Newest first: the log just found is the one the player wants to reread.
+  const logs = [...ex.logs]
+    .reverse()
+    .map(({ id }) => logById(id))
+    .filter((l): l is LoreLog => !!l)
+    .map((l) => `<details class="log"><summary>${esc(l.title)} <span class="dim small">· ${esc(l.from)}</span></summary><p>${esc(l.text)}</p><p class="small" style="color:#8fe3ff">MOTH: ${esc(l.moth)}</p></details>`)
+    .join('');
+  const found = ex.marked().filter((m) => m.state === 'known').length;
   return `
     <div class="screen modal wide">
       <div class="journal">
@@ -140,9 +151,12 @@ export function journalHtml(game: Game): string {
         </div>
         <div>
           <h2>Standings</h2>
-          ${(['guild', 'reavers', 'rust'] as FactionId[]).map((f) => standingRow(game, f)).join('')}
+          ${(['guild', 'reavers', 'wayfarers', 'rust'] as FactionId[]).map((f) => standingRow(game, f)).join('')}
           <h2>Blueprints</h2>
           <p class="small">${esc(blueprints)}</p>
+          <h2>The Deep</h2>
+          <p class="small">${ex.regions.size} regions charted · ${found} sites found · ${Math.floor(ex.survey)} cr of survey data to sell</p>
+          ${logs ? `<h3>Recovered logs (${ex.logs.length}/${ex.logsTotal})</h3>${logs}` : '<p class="dim small">Derelicts out past the Drift still hold their logs.</p>'}
         </div>
       </div>
       <div class="menu"><button class="btn primary" data-action="close-journal">Close <kbd>J</kbd></button></div>
@@ -157,8 +171,33 @@ export function buyPrice(game: Game, st: Station, base: number): number {
   return Math.round(base * (game.rep.allied(st.faction) ? 0.8 : 1));
 }
 
+/** Survey data for sale: every station buys maps of the Deep. */
+function surveyRow(game: Game): string {
+  const n = Math.floor(game.explore.survey);
+  return `<div class="trade-row">
+      <span style="color:#8fe3ff">Survey data</span><span></span><span class="dim">${n} cr</span>
+      <button class="btn small" data-action="sell-survey" ${n > 0 ? '' : 'disabled'}>Sell</button><span></span>
+    </div>`;
+}
+
+/** ", 2 modules to rebuild", or nothing. */
+function lostText(game: Game): string {
+  const n = game.player.missing.length;
+  return n ? `<span class="neg"> · ${n} module${n > 1 ? 's' : ''} to rebuild</span>` : '';
+}
+
+/** Station repairs: patching costs this many credits a hit point. */
+export const REPAIR_PER_HP = 0.5;
+
+/** A station rebuilds a shot-off module for what its materials would fetch at market. */
+export function rebuildPrice(type: ModuleType): number {
+  return Object.entries(MODULES[type].cost).reduce((n, [r, k]) => n + RESOURCE_INFO[r as Resource].price * (k ?? 0), 0);
+}
+
+/** Credits to patch every damaged module and rebuild every missing one. */
 export function repairCost(game: Game): number {
-  return Math.ceil((game.player.stats.maxHull - game.player.hull) / 2);
+  const p = game.player;
+  return Math.ceil(p.wear * REPAIR_PER_HP + p.missing.reduce((n, c) => n + rebuildPrice(c.type), 0));
 }
 
 export function stationHtml(game: Game, st: Station): string {
@@ -191,14 +230,15 @@ export function stationHtml(game: Game, st: Station): string {
       <div class="small"><span style="color:${info.color}">${esc(info.name)}</span> · <span style="color:${STANDING_COLOR[standing]}">${standing}</span>${game.rep.allied(st.faction) ? ' · <span class="pos">ally prices</span>' : ''}</div>
       <p class="dim small">${esc(st.blurb)}</p>
       <div class="credits">${game.cargo.credits} credits</div>
-      <h3>Market</h3>${market}
+      <h3>Market</h3>${market}${surveyRow(game)}
       <h3>Repairs</h3>
-      <div class="trade-row"><span>Hull ${Math.ceil(game.player.hull)}/${game.player.stats.maxHull}</span>
+      <div class="trade-row"><span>Hull ${Math.ceil(game.player.hull)}/${game.player.stats.maxHull}${lostText(game)}</span>
         <button class="btn small" data-action="repair" ${cost > 0 && game.cargo.credits > 0 ? '' : 'disabled'}>${cost > 0 ? `Repair (${cost} cr)` : 'No damage'}</button></div>
       <h3>Blueprints</h3>${offers}
       <div class="menu row">
         <button class="btn" data-action="shipyard">Shipyard <kbd>B</kbd></button>
         <button class="btn" data-action="journal">Journal</button>
+        <button class="btn" data-action="map">Map</button>
         <button class="btn primary" data-action="undock">Undock <kbd>Esc</kbd></button>
       </div>
     </div>`;

@@ -1,9 +1,11 @@
 import { CELL } from '../game/constants';
 import { MODULES } from '../game/modules';
 import type { ModuleCell, PlacedModule } from '../game/ship';
+import type { PieceRef } from '../game/entities';
 import type { FactionId, ModuleType } from '../game/types';
 import { ART_SCALE, coarse, freeCanvas } from '../core/platform';
 import { drawGlow } from './glow';
+import { claimSlot } from './pieces';
 import { fbm, hash2, hashStr, hex, makeCanvas, mix, prng, rgb, shade, type RGB } from './noise';
 
 /**
@@ -84,6 +86,18 @@ export const PALETTES: Record<ArtStyle, Palette> = {
     lit: true,
     stripe: 'none',
   },
+  wayfarers: {
+    base: hex('#6e6a78'),
+    paint: hex('#5b4a8c'),
+    paint2: hex('#d8cfb8'),
+    trim: '#b9a7ff',
+    engine: '#c9b8ff',
+    window: '#ffe3a8',
+    glass: ['#120c22', '#5a4a9a'],
+    corroded: false,
+    lit: true,
+    stripe: 'solid',
+  },
   derelict: {
     base: hex('#505762'),
     paint: hex('#6b4e3a'),
@@ -157,6 +171,53 @@ export function freeShipSprite(s: ShipSprite): void {
   freeCanvas(s.base);
   freeCanvas(s.emissive);
   freeCanvas(s.damage);
+}
+
+/**
+ * A module torn off a ship: its cell copied out of the ship's sprite (as it looked before the loss) into a
+ * pool canvas, inside a ragged edge, for a tumbling `piece` particle. Its centre is the module's cell centre.
+ * Null if that sprite isn't cached (the ship hasn't been on screen lately): not worth generating for a piece
+ * nobody would see.
+ */
+export function moduleChunk(cells: ModuleCell[], style: ArtStyle, cell: ModuleCell): PieceRef | null {
+  const s = cache.get(keyOf(cells, style, 0));
+  if (!s) return null;
+  const half = H + 3;
+  const { index, g, gen, px } = claimSlot();
+  const k = Math.min(PX, px / (half * 2));
+  const pp = Math.ceil(half * 2 * k);
+  const cx = cell.x * CELL;
+  const cy = cell.y * CELL;
+  g.setTransform(k, 0, 0, k, pp / 2 - cx * k, pp / 2 - cy * k);
+  // A ragged square: the plating tears a little inside and outside the cell edge.
+  const rnd = prng(hashStr(`${cell.x},${cell.y},${gen}`));
+  g.beginPath();
+  const n = 7;
+  for (let side = 0; side < 4; side++) {
+    for (let i = 0; i < n; i++) {
+      const t = -1 + (2 * i) / n;
+      const j = (rnd() - 0.4) * 4;
+      const [x, y] = [
+        [t * H, -H - j],
+        [H + j, t * H],
+        [-t * H, H + j],
+        [-H - j, -t * H],
+      ][side];
+      if (side === 0 && i === 0) g.moveTo(cx + x, cy + y);
+      else g.lineTo(cx + x, cy + y);
+    }
+  }
+  g.closePath();
+  g.fillStyle = '#fff';
+  g.fill();
+  g.globalCompositeOperation = 'source-in';
+  g.drawImage(s.base, s.ox, s.oy, s.w, s.h);
+  // Scorched where it tore.
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(12,10,8,0.35)';
+  g.fillRect(cx - half, cy - half, half * 2, half * 2);
+  g.globalCompositeOperation = 'source-over';
+  return { slot: index, gen, pw: pp, ph: pp, w: half * 2, h: half * 2 };
 }
 
 // ---------------------------------------------------------------------------------------------

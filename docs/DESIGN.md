@@ -31,13 +31,23 @@ All characters, factions, story and art are original.
   carves chunks out of whatever it cuts: the pieces tumble away, ore streaks into the hold, and a mined-out rock
   breaks apart (a wreck into hull sections).
 - **Build** (B): place modules on a grid attached to your core. Costs resources. Removing refunds 50%.
-- **Fight**: turret weapons aim at the cursor. Destroyed ships drop scrap, credits, sometimes blueprints.
+- **Fight**: turret weapons aim at the cursor. Every hit lands on a module, and a module shot to pieces breaks off
+  (with anything that was attached through it). A ship dies when its core goes. Destroyed ships drop scrap,
+  credits, sometimes blueprints. Shoot a raider's guns off and it's driven off: it runs for home and counts as
+  beaten for quests ("Defeat 5 Reaver ships"), so there's no chasing it down. Quest targets fight to the end.
   NPC gunners are sloppier than you: they fire less often, scatter wider and lead a moving target badly, so
   flying around makes you a little harder to hit (and charging straight at them doubles the damage you take).
   Reaver packs send one ship in at a time: the others circle out of range until the one ahead dies, they're shot,
-  or 15 s pass (30 s for the third).
-- **Repair**: once Cold Start is done, MOTH patches the hull a little at a time when nothing has hit you for
-  6 seconds (under a minute from half to full). Docking repairs at once, for credits.
+  or 15 s pass (30 s for the third). Few enough Reavers roam the sector that packs rarely meet you together
+  (4 during Clipping Wings, 6 after, 10 after Act I): two packs at once is far harder than two in a row, because
+  shot-off modules only come back at a station.
+- **Repair**: once Cold Start is done, MOTH patches damaged modules a little at a time when nothing has hit you
+  for 6 seconds (under a minute from half to full). Shot-off modules stay lost until you rebuild them: in build
+  mode they show as ghosts you can refit for their usual cost (or drop from the design), and a station rebuilds
+  them as part of the repair bill, at what their materials would fetch at market (patching is 1 credit per
+  2 hit points). Dying restores the whole ship.
+- **Core gun**: if every gun you fitted is shot off, MOTH fires the core's debris cutter instead (10 damage a
+  second). Weak, but a disarmed ship is never helpless.
 - **Dock** (E) at friendly stations: sell cargo, repair, buy blueprints, save.
 - **Jettison** (C, or the Cargo readout on touch): dump cargo out of a full hold to make room. It's lost for good.
 - **Reputation**: per-faction standing from -100 to 100. Hostile at -25 or lower, Allied at 50 or higher.
@@ -60,9 +70,14 @@ All characters, factions, story and art are original.
 | Reactor | +14 power | Blueprint |
 
 Rules: modules must touch the frame (edge-adjacent); the ship must stay connected; total power use cannot exceed generation;
-the build grid is 11×11 around the core; you can't build with hostiles within 1,100m.
+the build grid is 11×11 around the core; you can't build with armed hostiles within 1,100m (ones whose guns have
+been shot off don't count, so a disarmed ship can always fit a new gun).
 
-Ship HP is pooled (sum of module HP). **Planned:** per-module damage, so losing a thruster actually slows you down.
+Each module has its own hit points. A hit damages the module it lands on (shields soak damage first, for the whole
+ship); at 0 the module breaks off and tumbles away, and so does anything cut off from the core with it. Stats come
+from the modules still attached, so losing a thruster slows you and losing a reactor can leave you underpowered.
+The ship dies when its core is destroyed. Your ship's design is kept: see Repair above. NPC gunners pick a module
+of yours to aim at and switch every few seconds, so damage spreads over the ship rather than drilling to the core.
 
 ### Factions
 
@@ -71,6 +86,7 @@ Ship HP is pooled (sum of module HP). **Planned:** per-module damage, so losing 
 | **Miners Guild** | Neutral (0) | Enemies of the Reavers and the Rust. Home: Haven Outpost |
 | **Ashen Reavers** | Hostile (-60) | Enemies of the Guild and the Rust. Home: Gallows Rock |
 | **The Rust** | Always hostile | Enemy of everything. Spreads from the Hollow |
+| **Wayfarers** | Neutral (0) | Enemies of the Reavers and the Rust. Drifters who keep small outposts out in the Deep |
 
 - Killing a faction's ship: that faction −6 (Guild −15); its enemies +2.
 - Shooting a non-hostile faction: −1 per hit, and they shoot back.
@@ -78,15 +94,52 @@ Ship HP is pooled (sum of module HP). **Planned:** per-module damage, so losing 
 - **Allied:** that faction's ships defend you, and its stations pay 25% more and charge 20% less.
 - **Pirate path (emergent):** grind the Reavers above −25 (by hunting Guild and Rust ships) and Gallows Rock opens for trade.
 
-### Sector: "The Drift"
+### Home: "The Drift"
 
-A single 14,000m-wide sector. Key locations:
+The 14,000m-wide home sector, hand-placed, where Act I plays out. Key locations:
 
 - **Graveyard Drift**: start area, the Lantern's debris (scrap and a hidden armor blueprint).
 - **Haven Outpost**: Guild station; safe harbour with turrets.
 - **Eastern Belt**: rich ore field, Reaver hunting ground.
 - **Gallows Rock**: Reaver den. Hostile until you've earned their respect.
 - **The Hollow**: a colossal wreck to the southwest. Source of the Rust.
+
+There's no wall at the Drift's edge (7,800m from Haven, a faint dashed line): fly past it into the Deep.
+
+### The Deep (open space)
+
+Space beyond the Drift is endless and generated from the world seed (`game/universe.ts`), streamed in 5,000m
+chunks around the player (`game/explore.ts`). Pillars: adventure, the unknown, discovery.
+
+- **Regions**: space is divided into named regions (a Voronoi of jittered points 18,000m apart), each with a biome
+  that sets its rocks, its sky and what lives there: asteroid shoals, crystal fields, wreck graveyards, storm veils,
+  empty dark, and Rust country. Entering a new region names it ("Harrow Shoals · Asteroid shoals · Danger I").
+- **Risk rises with distance**: the danger tier goes up every 15,000m from Haven (to VI). Higher tiers spawn
+  bigger roaming Reaver packs and Rust groups (hulks from tier III), scaled by the biome (Rust country is worst, the
+  empty dark nearly safe). Roamers are culled once far behind you. No fuel: the pull home is risk and cargo.
+- **Sites**: at most one per chunk (42%). The scanner (6,000m) shows a site as an unknown signal (`?` on the radar,
+  the map and the screen edge) until you fly close enough to discover it:
+  - **Derelicts**: wrecks with salvage and a recovered log (16 logs, see Lore). In graveyards and Rust country from
+    tier II they're guarded by Rust.
+  - **Wayfarer outposts**: dock to trade, repair, buy a blueprint, sell survey data, and hear rumours (they mark
+    nearby sites on your map). Each is drawn uniquely from its id.
+  - **Gravity wells**: pull ships and loot in; the centre tears hulls. Crystal and Void Glass orbit them.
+  - **Ion storms**: shields can't hold a charge inside, and lightning strikes.
+  - **Cartographer beacons**: reveal every site within 30,000m.
+  - **Rich lodes**: dense ore and crystal, and Void Glass.
+- **Void Glass**: a rare violet crystal found only in the Deep (lodes, wells, crystal fields). Sells for 30.
+- **Survey data**: charting new space, regions and sites earns survey data, worth more at higher tiers. Sell it at any
+  station (Haven or an outpost).
+- **Star map** (M, or tap the radar): every chunk you've flown through tinted by region, region names and danger,
+  sites found and signals, stations and the quest waypoint. Drag to pan, wheel or pinch to zoom.
+- The journal lists regions charted, sites found, unsold survey data, and every log recovered (reread them there).
+
+### Lore: the recovered logs
+
+Sixteen logs (`story/lore.ts`), unlocked in order as you find derelicts, some only at higher danger tiers. Threads:
+the *Morning Bell* and the Lantern's convoy; Meridian Underwriters and "Asset R-7" (the sealed container); the
+Cartographers who built the beacons; where the Rust came from; who the Wayfarers are; a Reaver quartermaster's
+ledger. The last log, deep out, hints that MOTH and the Rust have met before. MOTH comments on each.
 
 ### Audio
 
@@ -176,13 +229,15 @@ The quest system already supports `arc: 'side'`. Ideas:
 ## Roadmap
 
 **Next up**
-- [ ] Per-module damage and destruction (modules break off, ship splits if disconnected)
+- [x] Per-module damage and destruction (modules break off, along with anything cut off from the core)
+- [x] Open space beyond the Drift: regions, sites, anomalies, Wayfarer outposts, lore logs, star map
+- [ ] Deep-space quests: Wayfarer jobs, log-chain rewards (a Cartographer vault?), named Rust hives at tier V+
 - [ ] Side-quest batch #1 and station bounty boards
 - [ ] Wingmen: hire allied ships at Haven once Allied
 - [ ] More weapons: missiles, flak, tractor beam; module rotation for directional weapons
 
 **Later**
-- [ ] Act II content and a second sector (jump gate travel)
+- [ ] Act II content (the Deep now gives it room: Meridian's people can come from out there)
 - [ ] Captain progression (perks earned from story milestones)
 - [ ] Ship blueprints: save/load your favourite layouts
 - [ ] Station capture or outpost building

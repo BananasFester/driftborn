@@ -1,33 +1,41 @@
-import { AudioFrame, audio } from '../audio/audio';
+import { AudioFrame, Sfx, audio } from '../audio/audio';
 import { Camera } from '../core/camera';
 import { Input } from '../core/input';
 import { rng } from '../core/rng';
 import { Vec, add, clamp, dist, dot, fromAngle, len, norm, rayCircle, scale, sub, wrapAngle } from '../core/vec';
 import { render } from '../render/renderer';
+import { moduleChunk } from '../render/shipArt';
 import { ACT1_QUESTS } from '../story/act1';
 import { QuestManager } from '../story/quests';
 import { hints } from '../ui/controls';
 import { TouchControls } from '../ui/touch';
 import { UI } from '../ui/ui';
-import { updateAI } from './ai';
+import { disarmed, updateAI } from './ai';
 import { BALANCE } from './balance';
 import { fireWeapons, updateProjectiles, updateStationGuns } from './combat';
-import { BUILD_SAFE_RADIUS, DOCK_RANGE, TRACTOR_RANGE, WORLD_RADIUS } from './constants';
+import { BUILD_SAFE_RADIUS, CELL, DOCK_RANGE, TRACTOR_RANGE } from './constants';
 import type { FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
 import { EventBus } from './events';
 import { FACTIONS, Reputation } from './factions';
-import { burst, explosion, floatText, jettisonFx, shipDamageFx } from './fx';
+import { burst, explosion, floatText, jettisonFx, shipDamageFx, smoke } from './fx';
 import { dropLoot, spawnPickups } from './loot';
 import { beamContactFx, crumble, mineCut, nugget, rockSurface } from './mining';
-import { MODULES, STARTING_UNLOCKS } from './modules';
-import { readSave, writeSave } from './save';
-import { Ship } from './ship';
+import { MODULES, STARTING_UNLOCKS, coreGunActive } from './modules';
+import { SAVE_VERSION, readSave, writeSave } from './save';
+import { type ModuleCell, type PlacedModule, Ship } from './ship';
+import { Explorer, emptyExplore } from './explore';
 import { Spawner } from './spawner';
+import { siteById } from './universe';
 import { TEMPLATES } from './templates';
 import { CARGO_RESOURCES, CargoResource, Cost, ModuleType, RESOURCE_INFO, Resource } from './types';
 import { START_POS, buildSector } from './world';
 
-export type Panel = 'none' | 'title' | 'station' | 'build' | 'journal' | 'dead' | 'pause' | 'options' | 'cargo';
+/** Void glass rings like crystal (it is a kind of crystal). */
+function pickupSfx(r: CargoResource): Sfx {
+  return r === 'voidglass' ? 'pickup_crystal' : `pickup_${r}`;
+}
+
+export type Panel = 'none' | 'title' | 'station' | 'build' | 'journal' | 'dead' | 'pause' | 'options' | 'cargo' | 'map';
 
 export class Game {
   readonly canvas: HTMLCanvasElement;
@@ -41,6 +49,8 @@ export class Game {
   readonly ui: UI;
   readonly touch: TouchControls;
   private spawner = new Spawner();
+  /** Discoveries in the Deep, and the streaming of generated space around the player. */
+  readonly explore = new Explorer();
 
   ships: Ship[] = [];
   rocks: Rock[] = [];
@@ -52,7 +62,7 @@ export class Game {
   pois: POI[] = [];
 
   player!: Ship;
-  cargo: Record<Resource, number> = { scrap: 0, ore: 0, crystal: 0, credits: 0 };
+  cargo: Record<Resource, number> = { scrap: 0, ore: 0, crystal: 0, voidglass: 0, credits: 0 };
   unlocked = new Set<ModuleType>();
   flags: Record<string, number | boolean> = {};
   time = 0;
@@ -112,6 +122,7 @@ export class Game {
     this.rep.reset();
     this.quests.reset();
     this.ui.dialogue.clear();
+    this.explore.reset();
     buildSector(this);
   }
 
@@ -130,9 +141,9 @@ export class Game {
     this.player = new Ship(t.name, 'player', START_POS, t.layout.map(([x, y, type]) => ({ x, y, type })));
     this.player.isPlayer = true;
     this.player.angle = -0.4;
-    this.player.hull = Math.round(this.player.stats.maxHull * 0.55);
+    this.player.setHealth(0.55);
     this.ships.push(this.player);
-    this.cargo = { scrap: 10, ore: 0, crystal: 0, credits: 0 };
+    this.cargo = { scrap: 10, ore: 0, crystal: 0, voidglass: 0, credits: 0 };
     this.unlocked = new Set(STARTING_UNLOCKS);
     this.camera.pos = { ...START_POS };
     this.camera.zoom = this.defaultZoom();
@@ -145,9 +156,9 @@ export class Game {
     const data = readSave();
     if (!data) return false;
     this.resetWorld();
-    this.player = new Ship(TEMPLATES.player_start.name, 'player', data.pos, data.modules);
+    this.player = new Ship(TEMPLATES.player_start.name, 'player', data.pos, data.design);
     this.player.isPlayer = true;
-    this.player.hull = clamp(data.hull, 1, this.player.stats.maxHull);
+    this.player.setAttached(data.modules);
     this.ships.push(this.player);
     this.cargo = { ...data.cargo };
     this.unlocked = new Set(data.unlocked);
@@ -155,6 +166,7 @@ export class Game {
     this.flags = { ...data.flags };
     this.lastStation = data.lastStation;
     for (const p of this.pois) if (data.knownPois.includes(p.id)) p.known = true;
+    this.explore.load(data.explore ?? emptyExplore());
     this.camera.pos = { ...data.pos };
     this.camera.zoom = this.defaultZoom();
     this.started = true;
@@ -167,10 +179,10 @@ export class Game {
   save(): void {
     if (!this.started || this.player.dead) return;
     writeSave({
-      v: 1,
+      v: SAVE_VERSION,
       savedAt: Date.now(),
-      modules: this.player.cells,
-      hull: this.player.hull,
+      design: this.player.design,
+      modules: this.player.modules.map(({ x, y, hp }) => ({ x, y, hp })),
       pos: { ...this.player.pos },
       cargo: { ...this.cargo },
       unlocked: [...this.unlocked],
@@ -179,6 +191,7 @@ export class Game {
       flags: { ...this.flags },
       lastStation: this.lastStation,
       knownPois: this.pois.filter((p) => p.known).map((p) => p.id),
+      explore: this.explore.save(),
     });
   }
 
@@ -223,6 +236,7 @@ export class Game {
         if (!this.started || this.player.dead) return;
         if (i.wasPressed('KeyB')) this.tryBuild();
         else if (i.wasPressed('KeyJ')) this.ui.show('journal');
+        else if (i.wasPressed('KeyM')) this.ui.openMap();
         else if (i.wasPressed('KeyC')) this.ui.openCargo();
         else if (i.wasPressed('KeyE')) this.tryDock();
         else if (i.wasPressed('Escape', 'KeyP')) this.ui.show('pause');
@@ -233,6 +247,9 @@ export class Game {
         break;
       case 'journal':
         if (i.wasPressed('Escape', 'KeyJ')) this.ui.show(this.dockedAt ? 'station' : 'none');
+        break;
+      case 'map':
+        if (i.wasPressed('Escape', 'KeyM')) this.ui.show(this.dockedAt ? 'station' : 'none');
         break;
       case 'pause':
         if (i.wasPressed('Escape', 'KeyP')) this.ui.show('none');
@@ -247,6 +264,7 @@ export class Game {
         if (i.wasPressed('Escape')) this.undock();
         else if (i.wasPressed('KeyB')) this.ui.build.enter();
         else if (i.wasPressed('KeyJ')) this.ui.show('journal');
+        else if (i.wasPressed('KeyM')) this.ui.openMap();
         break;
       default:
         break;
@@ -261,6 +279,7 @@ export class Game {
     if (!p.dead) this.controlPlayer(dt);
     for (const s of this.ships) if (!s.dead && !s.isPlayer) updateAI(this, s, dt);
     for (const s of this.ships) if (!s.dead) s.update(dt);
+    this.explore.update(this, dt);
 
     updateStationGuns(this, dt);
     updateProjectiles(this, dt);
@@ -292,13 +311,7 @@ export class Game {
     if (!p.dead) {
       this.checkPois();
       if (p.hull < p.stats.maxHull * 0.25 && this.time - p.lastAttackedAt < 3) audio.sfx('alarm');
-      if (this.repairing()) p.hull = Math.min(p.stats.maxHull, p.hull + p.stats.maxHull * BALANCE.repairRate * dt);
-      const r = len(p.pos);
-      if (r > WORLD_RADIUS) {
-        const n = norm(p.pos);
-        p.vel = sub(p.vel, scale(n, Math.max(0, dot(p.vel, n)) + 300 * dt));
-        this.warn('edge', 'MOTH: Sensors end here. So does my patience for deep space.', '#8fe3ff', 6);
-      }
+      if (this.repairing()) p.heal(p.stats.maxHull * BALANCE.repairRate * dt);
     } else if (this.deathTimer > 0) {
       this.deathTimer -= dt;
       if (this.deathTimer <= 0) this.ui.show('dead');
@@ -338,7 +351,8 @@ export class Game {
   }
 
   private fire(at: Vec): void {
-    if (this.player.modules.some((m) => MODULES[m.type].weapon)) fireWeapons(this, this.player, at);
+    const p = this.player;
+    if (p.modules.some((m) => MODULES[m.type].weapon) || coreGunActive(p)) fireWeapons(this, p, at);
     else this.warn('noweapon', 'No weapons fitted.', '#ff9a5e', 4);
   }
 
@@ -476,7 +490,7 @@ export class Game {
       if (n > 0) {
         hit.amount -= n;
         this.addCargo(hit.resource, n);
-        audio.sfx(`pickup_${hit.resource}`, { vol: 0.35 });
+        audio.sfx(pickupSfx(hit.resource), { vol: 0.35 });
         floatText(this, end, `+${n} ${RESOURCE_INFO[hit.resource].name}`, RESOURCE_INFO[hit.resource].color);
         for (let i = 0; i < Math.min(n, 3); i++) nugget(this, end, hit.resource, p);
       }
@@ -527,7 +541,7 @@ export class Game {
         const vn = dot(s.vel, n);
         if (vn < 0) {
           s.vel = sub(s.vel, scale(n, vn * 1.5));
-          if (-vn > 170) this.damageShip(s, (-vn - 170) * 0.15, null);
+          if (-vn > 170) this.damageShip(s, (-vn - 170) * 0.15, null, sub(s.pos, scale(n, s.stats.radius)));
         }
       }
     }
@@ -587,7 +601,7 @@ export class Game {
     } else {
       const take = Math.min(this.cargoFree(), pk.amount);
       if (take <= 0) return;
-      audio.sfx(`pickup_${pk.kind}`);
+      audio.sfx(pickupSfx(pk.kind));
       this.addCargo(pk.kind, take);
       floatText(this, p.pos, `+${take} ${RESOURCE_INFO[pk.kind].name}`, RESOURCE_INFO[pk.kind].color);
       pk.amount -= take;
@@ -610,22 +624,26 @@ export class Game {
   // ---------------------------------------------------------------- combat outcomes
 
   /**
-   * MOTH's field repair: the hull mends slowly once nothing has hit the ship for a while. It starts when MOTH
-   * announces it (after Cold Start: the game opens on a battered ship) and stops while docked, where the station
-   * repairs for credits.
+   * MOTH's field repair: damaged modules mend slowly once nothing has hit the ship for a while (shot-off ones
+   * need a station). It starts when MOTH announces it (after Cold Start: the game opens on a battered ship) and
+   * stops while docked, where the station repairs for credits.
    */
   repairing(): boolean {
     const p = this.player;
     return (
       !p.dead &&
       !this.dockedAt &&
-      p.hull < p.stats.maxHull &&
+      p.damaged &&
       this.time - p.damagedAt > BALANCE.repairDelay &&
       this.quests.isComplete('m1_wake')
     );
   }
 
-  damageShip(ship: Ship, amount: number, from: Ship | null): void {
+  /**
+   * Damage a ship: a round hits the module `at`; a collision passes the point of contact, and the module nearest
+   * it takes the damage.
+   */
+  damageShip(ship: Ship, amount: number, from: Ship | null, at?: PlacedModule | Vec): void {
     if (ship.dead) return;
     if (from?.isPlayer && !ship.isPlayer && !this.rep.hostile('player', ship.faction) && ship.faction !== 'rust') {
       this.rep.change(ship.faction, -1);
@@ -634,18 +652,83 @@ export class Game {
     const hit = ship.shield > 0 ? 'hit_shield' : 'hit_hull';
     if (ship.isPlayer) audio.sfx(hit);
     else audio.sfxAt(hit, ship.pos, 0.7);
-    if (ship.applyDamage(amount, from, this.time)) this.shipDestroyed(ship, from);
+    const module = !at ? null : 'type' in at ? at : ship.moduleNear(at);
+    const before = ship.cells;
+    const lost = ship.applyDamage(amount, from, this.time, module);
+    if (ship.dead) this.shipDestroyed(ship, from);
+    else if (lost.length) this.modulesLost(ship, lost, before, from);
+  }
+
+  /** Modules torn off a ship that's still flying: they tumble away, and the player hears about it. */
+  private modulesLost(ship: Ship, lost: PlacedModule[], before: ModuleCell[], from: Ship | null): void {
+    const first = ship.moduleWorldPos(lost[0]);
+    explosion(this, first, 1, scale(ship.vel, 0.6));
+    if (ship.isPlayer) audio.sfx('explode_small');
+    else audio.sfxAt('explode_small', first, 0.7);
+    for (const m of lost) {
+      const pos = ship.moduleWorldPos(m);
+      smoke(this, pos, 10, 1.2, scale(ship.vel, 0.5));
+      const piece = moduleChunk(before, ship.faction, m);
+      if (!piece) continue;
+      const out = norm(sub(pos, ship.pos));
+      const dir = len(out) > 0 ? out : fromAngle(rng.range(0, Math.PI * 2));
+      const life = rng.range(4, 6);
+      this.particles.push({
+        kind: 'piece',
+        piece,
+        pos,
+        vel: add(add(ship.vel, scale(dir, rng.range(40, 90))), fromAngle(rng.range(0, Math.PI * 2), rng.range(5, 20))),
+        life,
+        maxLife: life,
+        color: '#888',
+        size: CELL,
+        drag: 0.3,
+        rot: ship.angle,
+        spin: rng.range(-2.5, 2.5),
+      });
+    }
+    if (!ship.isPlayer) {
+      // Shooting a raider's guns off beats it: it runs, and counts for quests as if destroyed (once).
+      if (from?.isPlayer && !ship.routed && disarmed(ship)) {
+        ship.routed = true;
+        this.rep.playerKilled(ship.faction);
+        this.msg(`${ship.name} has lost its guns and is running. Driven off.`, '#9fe39f');
+        this.bus.emit({ type: 'killed', faction: ship.faction, byPlayer: true, shipName: ship.name });
+      }
+      return;
+    }
+    const names = [...new Set(lost.map((m) => MODULES[m.type].name.toLowerCase()))];
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    this.msg(`Lost the ${list}. A station can rebuild ${lost.length > 1 ? 'them' : 'it'}.`, '#ff9a5e');
+    if (coreGunActive(ship) && lost.some((m) => MODULES[m.type].weapon)) {
+      this.msg('MOTH: Our guns are gone. I have wired the core\'s debris cutter to the trigger. Do not expect much.', '#8fe3ff');
+    }
+    // A torn-off hold spills what no longer fits.
+    let over = this.cargoUsed() - ship.stats.cargo;
+    if (over > 0) {
+      const at = ship.moduleWorldPos(lost[0]);
+      for (const r of [...CARGO_RESOURCES].sort((a, b) => this.cargo[b] - this.cargo[a])) {
+        const n = Math.min(over, this.cargo[r]);
+        if (n <= 0) continue;
+        this.cargo[r] -= n;
+        over -= n;
+        spawnPickups(this, at, r, n);
+      }
+      this.msg('The hold tore open. Cargo is spilling out.', '#ff9a5e');
+    }
   }
 
   private shipDestroyed(ship: Ship, by: Ship | null): void {
-    explosion(this, ship.pos, ship.modules.length, scale(ship.vel, 0.5));
+    const size = ship.design.length;
+    explosion(this, ship.pos, size, scale(ship.vel, 0.5));
     if (ship.isPlayer) audio.sfx('explode_big');
-    else audio.sfxAt(ship.modules.length >= 10 ? 'explode_big' : 'explode_small', ship.pos);
+    else audio.sfxAt(size >= 10 ? 'explode_big' : 'explode_small', ship.pos);
     if (ship.isPlayer) {
       this.playerDied();
       return;
     }
     dropLoot(this, ship);
+    if (ship.routed) return; // already counted when it was driven off
     const byPlayer = !!by?.isPlayer;
     if (byPlayer) this.rep.playerKilled(ship.faction);
     this.bus.emit({ type: 'killed', faction: ship.faction, byPlayer, shipName: ship.name });
@@ -663,11 +746,11 @@ export class Game {
 
   respawn(): void {
     const p = this.player;
-    const st = this.lastStation ? this.station(this.lastStation) : undefined;
-    p.pos = st ? add(st.pos, fromAngle(Math.PI / 2, st.radius + 90)) : { ...START_POS };
+    const home = this.stationSpot(this.lastStation);
+    p.pos = home ? add(home.pos, fromAngle(Math.PI / 2, home.radius + 90)) : { ...START_POS };
     p.vel = { x: 0, y: 0 };
     p.dead = false;
-    p.hull = p.stats.maxHull;
+    p.restore();
     p.shield = p.stats.maxShield;
     p.lastAttacker = null;
     // Clear the welcoming committee.
@@ -709,6 +792,8 @@ export class Game {
     this.player.vel = { x: 0, y: 0 };
     this.ui.show('station');
     this.bus.emit({ type: 'docked', station: st.id });
+    const heard = this.explore.rumors(this, st.id);
+    if (heard) this.msg(`The Wayfarers share rumours: ${heard}. Marked on your map.`, FACTIONS.wayfarers.color);
     this.save();
   }
 
@@ -718,12 +803,16 @@ export class Game {
     this.ui.show('none');
   }
 
-  hostilesNear(radius: number): boolean {
-    return this.ships.some((s) => !s.dead && this.rep.hostile('player', s.faction) && dist(s.pos, this.player.pos) < radius);
+  /** Hostile ships within `radius`; with `armed`, only ones that still have a gun. */
+  hostilesNear(radius: number, armed = false): boolean {
+    return this.ships.some(
+      (s) => !s.dead && this.rep.hostile('player', s.faction) && dist(s.pos, this.player.pos) < radius && (!armed || s.stats.dps > 0),
+    );
   }
 
   tryBuild(): void {
-    if (this.hostilesNear(BUILD_SAFE_RADIUS)) {
+    // Ships with their guns shot off don't count, so a disarmed player can always fit a new gun.
+    if (this.hostilesNear(BUILD_SAFE_RADIUS, true)) {
       audio.sfx('error');
       this.msg('MOTH: Construction drones refuse to deploy with hostiles nearby.', '#ff9a5e');
       return;
@@ -746,7 +835,7 @@ export class Game {
   }
 
   cargoUsed(): number {
-    return this.cargo.scrap + this.cargo.ore + this.cargo.crystal;
+    return CARGO_RESOURCES.reduce((n, r) => n + this.cargo[r], 0);
   }
 
   cargoFree(): number {
@@ -778,6 +867,15 @@ export class Game {
 
   station(id: string): Station | undefined {
     return this.stations.find((s) => s.id === id);
+  }
+
+  /** Where a station is, even an outpost out in the Deep that isn't streamed in right now. */
+  stationSpot(id: string | null): { pos: Vec; radius: number; name: string } | null {
+    if (!id) return null;
+    const st = this.station(id);
+    if (st) return st;
+    const site = siteById(id);
+    return site ? { pos: site.pos, radius: 90, name: site.name } : null;
   }
 
   poi(id: string): POI | undefined {

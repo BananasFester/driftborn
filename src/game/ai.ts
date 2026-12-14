@@ -6,7 +6,7 @@ import type { Game } from './game';
 import type { Rock } from './entities';
 import { beamContactFx, inView, rockSurface } from './mining';
 import { MODULES } from './modules';
-import type { Ship } from './ship';
+import type { PlacedModule, Ship } from './ship';
 
 export type AIRole = 'raider' | 'miner' | 'guard' | 'husk';
 
@@ -32,6 +32,12 @@ export interface AIState {
   holdWait: number;
   /** When the wait runs out (game time); 0 until the wingman first engages. */
   holdUntil: number;
+  /**
+   * The module of the target this gunner is aiming at (re-picked every few seconds, or when it's shot off), so
+   * fire spreads over a ship instead of drilling straight through to its core.
+   */
+  aimModule: PlacedModule | null;
+  aimUntil: number;
 }
 
 export function makeAI(role: AIRole, home: Vec): AIState {
@@ -51,6 +57,8 @@ export function makeAI(role: AIRole, home: Vec): AIState {
     holdFor: null,
     holdWait: 0,
     holdUntil: 0,
+    aimModule: null,
+    aimUntil: 0,
   };
 }
 
@@ -96,6 +104,8 @@ function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
     ai.fleeChecked = true;
     ai.fleeing = rng.chance(0.4);
   }
+  // A raider with its guns shot off runs for it (and then stays out of the fight: see updateAI).
+  if (disarmed(ship)) ai.fleeing = true;
   if (ai.fleeing) {
     steer(ship, angleTo(target.pos, ship.pos), 1);
     if (d > ai.aggroRange * 1.4) {
@@ -131,8 +141,18 @@ function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
     // keeps moving is hard to hit and one that sits still is not.
     const t = d / shotSpeed(ship);
     const lead = rng.range(BALANCE.npcLeadMin, BALANCE.npcLeadMax);
-    fireWeapons(game, ship, add(target.pos, scale(sub(scale(target.vel, lead), scale(ship.vel, 0.5)), t)));
+    fireWeapons(game, ship, add(aimPoint(game, ai, target), scale(sub(scale(target.vel, lead), scale(ship.vel, 0.5)), t)));
   }
+}
+
+/** Where on the target to aim: a module picked at random, kept for a few seconds or until it's shot off. */
+function aimPoint(game: Game, ai: AIState, target: Ship): Vec {
+  if (!BALANCE.npcAimModules) return target.pos;
+  if (!ai.aimModule || !target.modules.includes(ai.aimModule) || game.time > ai.aimUntil) {
+    ai.aimModule = rng.pick(target.modules);
+    ai.aimUntil = game.time + rng.range(1.5, 3);
+  }
+  return ai.aimModule ? target.moduleWorldPos(ai.aimModule) : target.pos;
 }
 
 /**
@@ -202,11 +222,25 @@ function mine(game: Game, ship: Ship, ai: AIState, dt: number): void {
   }
 }
 
+/** A raider (not a quest target) with every gun shot off: it's out of the fight. */
+export function disarmed(ship: Ship): boolean {
+  return ship.ai?.role === 'raider' && !ship.questTag && ship.stats.dps === 0;
+}
+
 export function updateAI(game: Game, ship: Ship, dt: number): void {
   const ai = ship.ai;
   if (!ai) return;
   ship.control.thrust = 0;
   ship.control.turn = 0;
+
+  // Disarmed raiders run from the player and don't come back: once well clear they're gone.
+  if (disarmed(ship)) {
+    if (dist(ship.pos, game.player.pos) > 3000) ship.dead = true;
+    ai.target = null;
+    ai.fleeing = true;
+    steer(ship, angleTo(game.player.pos, ship.pos), 1);
+    return;
+  }
 
   if (ai.target && (ai.target.dead || dist(ai.target.pos, ship.pos) > ai.aggroRange * 1.8)) ai.target = null;
   ai.retarget -= dt;

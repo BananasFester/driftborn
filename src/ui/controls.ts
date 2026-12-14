@@ -48,6 +48,7 @@ export function controlsHtml(): string {
     <div><kbd>DOCK</kbd> appears near stations</div>
     <div><kbd>BUILD</kbd> build your ship</div>
     <div><kbd>⏏ Cargo</kbd> jettison cargo</div>
+    <div><kbd>Radar</kbd> star map</div>
     <div><kbd>− +</kbd> zoom</div>
   </div>`;
   }
@@ -59,6 +60,7 @@ export function controlsHtml(): string {
     <div><kbd>B</kbd> build your ship</div>
     <div><kbd>E</kbd> dock at stations</div>
     <div><kbd>J</kbd> journal and standings</div>
+    <div><kbd>M</kbd> star map</div>
     <div><kbd>C</kbd> cargo hold, jettison</div>
     <div><kbd>Wheel</kbd> zoom</div>
     <div><kbd>Esc</kbd> pause / close</div>

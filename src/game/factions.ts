@@ -28,14 +28,21 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     color: '#a9cf3a',
     desc: 'A nanite colony that grows inside dead ships and flies them. It does not negotiate.',
   },
+  wayfarers: {
+    name: 'Wayfarers',
+    short: 'Wayfarers',
+    color: '#b9a7ff',
+    desc: 'Hermits, prospectors and runaways who keep lamps lit out in the Deep. They trade with anyone who docks politely, and they buy maps.',
+  },
 };
 
 /** Fixed hostilities between NPC factions. The player's standing is driven by reputation instead. */
 const NPC_ENEMIES: Record<FactionId, FactionId[]> = {
   player: [],
   guild: ['reavers', 'rust'],
-  reavers: ['guild', 'rust'],
-  rust: ['guild', 'reavers', 'player'],
+  reavers: ['guild', 'rust', 'wayfarers'],
+  rust: ['guild', 'reavers', 'player', 'wayfarers'],
+  wayfarers: ['reavers', 'rust'],
 };
 
 export type Standing = 'hostile' | 'unfriendly' | 'neutral' | 'friendly' | 'allied';
@@ -51,7 +58,7 @@ export const STANDING_COLOR: Record<Standing, string> = {
   allied: '#5ee0ff',
 };
 
-export const DEFAULT_REP: Record<FactionId, number> = { player: 100, guild: 0, reavers: -60, rust: -100 };
+export const DEFAULT_REP: Record<FactionId, number> = { player: 100, guild: 0, reavers: -60, rust: -100, wayfarers: 0 };
 
 export class Reputation {
   values: Record<FactionId, number> = { ...DEFAULT_REP };

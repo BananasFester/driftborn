@@ -3,7 +3,7 @@ import type { Station } from '../game/entities';
 import type { ModuleCell } from '../game/ship';
 import type { ModuleType } from '../game/types';
 import { drawGlow } from './glow';
-import { hex, makeCanvas, prng, rgb, shade, type RGB } from './noise';
+import { hashStr, hex, makeCanvas, prng, rgb, shade, type RGB } from './noise';
 import { renderStone } from './rockArt';
 import { freeShipSprite, shipSpriteOnce } from './shipArt';
 
@@ -533,13 +533,108 @@ function gallows(st: Station): StationArt {
   return { layers: [{ layer: L, spin: 1 }], lights };
 }
 
+/**
+ * A Wayfarer outpost: a small rock with whatever its keepers could salvage welded on, habitat cans on struts and
+ * lamps hung out on long arms (they keep a lamp lit for anyone lost). Rolled from the station's id, so each one
+ * looks different and always the same.
+ */
+function outpost(st: Station): StationArt {
+  const R = st.radius;
+  const rnd = prng(hashStr(st.id));
+  const lights: StationArt['lights'] = [];
+  const [L, g, e] = layer(R * 1.5);
+  const steel = hex('#6e6a78');
+  const lampCol = '#ffe3a8';
+
+  // Lamp arms.
+  const arms = 3 + Math.floor(rnd() * 3);
+  for (let i = 0; i < arms; i++) {
+    const a = (i / arms) * Math.PI * 2 + (rnd() - 0.5) * 0.6;
+    const len = R * (0.95 + rnd() * 0.4);
+    g.save();
+    g.rotate(a);
+    truss(g, len, 3, steel);
+    g.restore();
+    const x = Math.cos(a) * (len + 2);
+    const y = Math.sin(a) * (len + 2);
+    lamp(e, x, y, lampCol, 1.4);
+    lights.push({ x, y, color: lampCol, phase: rnd(), layer: 0 });
+  }
+  // Habitat cans on short struts.
+  for (let i = 0; i < 2 + Math.floor(rnd() * 3); i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = R * (0.55 + rnd() * 0.15);
+    g.save();
+    g.rotate(a);
+    truss(g, r, 3, steel);
+    g.restore();
+    tank(g, Math.cos(a) * r, Math.sin(a) * r, R * (0.1 + rnd() * 0.06), hex('#8a8494'), hex('#5b4a8c'));
+  }
+  // The rock.
+  const rock = renderStone(R * 0.48, stoneShape(hashStr(st.id) % 1000, 10, 0.8, 1.1), hashStr(st.id) % 99991, rnd() < 0.5 ? 'ore' : 'moon', SPX);
+  g.drawImage(rock.cv, -rock.size / 2, -rock.size / 2, rock.size, rock.size);
+  freeCanvas(rock.cv);
+  freeCanvas(rock.glow);
+  // Salvage welded on: bits of old ships in Wayfarer paint.
+  const types: ModuleType[] = ['hull', 'cargo', 'reactor', 'shield', 'hull', 'thruster', 'armor'];
+  for (let i = 0; i < 2 + Math.floor(rnd() * 2); i++) {
+    const cells: ModuleCell[] = [{ x: 0, y: 0, type: 'hull' }];
+    for (let k = 0; k < 2 + Math.floor(rnd() * 2); k++) {
+      const last = cells[cells.length - 1];
+      const dir = Math.floor(rnd() * 3);
+      cells.push({ x: last.x + (dir === 0 ? 1 : 0), y: last.y + (dir === 1 ? 1 : dir === 2 ? -1 : 0), type: types[Math.floor(rnd() * types.length)] });
+    }
+    // Duplicate cells would overdraw: drop them.
+    const unique = cells.filter((c, j) => cells.findIndex((o) => o.x === c.x && o.y === c.y) === j);
+    const sp = shipSpriteOnce(unique, 'wayfarers', Math.floor(rnd() * 1e6));
+    const a = rnd() * Math.PI * 2;
+    const r = R * (0.15 + rnd() * 0.2);
+    const k = 0.7;
+    for (const [ctx, img] of [[g, sp.base], [e, sp.emissive]] as [Ctx, HTMLCanvasElement][]) {
+      ctx.save();
+      ctx.translate(Math.cos(a) * r, Math.sin(a) * r);
+      ctx.rotate(a + rnd() * 2);
+      ctx.drawImage(img, sp.ox * k, sp.oy * k, sp.w * k, sp.h * k);
+      ctx.restore();
+    }
+    freeShipSprite(sp);
+  }
+  // Lit windows in the rock.
+  for (let i = 0; i < 18; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = R * (0.1 + rnd() * 0.3);
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    g.fillStyle = '#040405';
+    g.fillRect(x - 0.9, y - 0.6, 1.8, 1.2);
+    if (rnd() < 0.75) {
+      e.fillStyle = rnd() < 0.6 ? '#ffe3a8' : '#c9b8ff';
+      e.globalAlpha = 0.85;
+      e.fillRect(x - 0.6, y - 0.4, 1.2, 0.8);
+      e.globalAlpha = 1;
+    }
+  }
+  return { layers: [{ layer: L, spin: 0.4 }], lights };
+}
+
 function stationArt(st: Station): StationArt {
   let a = cache.get(st.id);
   if (!a) {
-    a = st.faction === 'reavers' ? gallows(st) : haven(st);
+    a = st.faction === 'reavers' ? gallows(st) : st.faction === 'wayfarers' ? outpost(st) : haven(st);
     cache.set(st.id, a);
   }
   return a;
+}
+
+/** Let an outpost's sprites go once it's streamed out (it's rebuilt if the player comes back). */
+export function freeStationArt(id: string): void {
+  const a = cache.get(id);
+  if (!a) return;
+  for (const { layer } of a.layers) {
+    freeCanvas(layer.base);
+    freeCanvas(layer.glow);
+  }
+  cache.delete(id);
 }
 
 export function drawStationArt(ctx: Ctx, st: Station, color: string, time: number): void {

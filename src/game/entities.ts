@@ -60,6 +60,10 @@ export class Rock {
   blueprint: ModuleType | null = null;
   /** Render-only: wrecks overgrown by the Rust. */
   infested = false;
+  /** A crystal rock of void glass (resource 'voidglass'), drawn violet. */
+  exotic = false;
+  /** The chunk of generated space it belongs to (unloaded with it), or null in the Drift. */
+  chunk: string | null = null;
   dead = false;
   hitFlash = 0;
   /** Cuts made by mining. The renderer cuts them out of the sprite (again, if the sprite is ever regenerated). */

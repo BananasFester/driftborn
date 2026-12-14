@@ -119,7 +119,7 @@ export class QuestManager {
       case 'collect':
         return `Collect ${RESOURCE_INFO[o.resource].name.toLowerCase()} ${p}/${o.amount}`;
       case 'kill':
-        return `Destroy ${FACTIONS[o.faction].name} ships ${p}/${o.amount}`;
+        return `Defeat ${FACTIONS[o.faction].name} ships ${p}/${o.amount}`;
       case 'build':
         return `Fit ${MODULES[o.module].name}${o.amount > 1 ? 's' : ''} ${p}/${o.amount}`;
       case 'dock':

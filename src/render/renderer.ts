@@ -1,5 +1,8 @@
 import { dist, rotate, sub } from '../core/vec';
-import { SENSOR_RANGE, WORLD_RADIUS } from '../game/constants';
+import { SENSOR_RANGE } from '../game/constants';
+import { SCAN_RANGE } from '../game/explore';
+import { DRIFT_EDGE, SITE_INFO, skyAt } from '../game/universe';
+import { drawBolt, drawSite } from './siteArt';
 import { FACTIONS } from '../game/factions';
 import type { Game } from '../game/game';
 import { MODULES } from '../game/modules';
@@ -24,7 +27,7 @@ function drawBackground(game: Game, dt: number): void {
     camera.pos.x = titleDrift - 2600;
     camera.pos.y = titleDrift * 0.3 - 1800;
   }
-  drawSpace(ctx, camera, performance.now() / 1000);
+  drawSpace(ctx, camera, performance.now() / 1000, game.started ? skyAt(camera.pos) : null);
 }
 
 export function render(game: Game, dt: number): void {
@@ -48,14 +51,21 @@ export function render(game: Game, dt: number): void {
   camera.apply(ctx, dpr);
   ctx.imageSmoothingQuality = 'high';
 
-  // Sector edge
-  ctx.strokeStyle = 'rgba(255,77,94,0.25)';
-  ctx.lineWidth = 3 / camera.zoom;
-  ctx.setLineDash([30, 30]);
-  ctx.beginPath();
-  ctx.arc(0, 0, WORLD_RADIUS, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
+  // The Drift's edge: home space ends, the Deep begins. A faint line, not a wall.
+  if (Math.abs(Math.hypot(camera.pos.x, camera.pos.y) - DRIFT_EDGE) < Math.hypot(camera.w, camera.h) / camera.zoom) {
+    ctx.strokeStyle = 'rgba(143,227,255,0.12)';
+    ctx.lineWidth = 2 / camera.zoom;
+    ctx.setLineDash([40, 40]);
+    ctx.beginPath();
+    ctx.arc(0, 0, DRIFT_EDGE, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Anomalies and beacons in the streamed-in chunks.
+  for (const site of game.explore.active) {
+    if (onScreen(site.pos.x, site.pos.y, site.radius)) drawSite(ctx, site, game.explore.state(site.id), time);
+  }
 
   // Points of interest
   ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
@@ -194,6 +204,7 @@ export function render(game: Game, dt: number): void {
     drawGlow(ctx, p.color, p.pos.x, p.pos.y, p.size * 4.5, 0.9, 0.6);
   }
   ctx.lineCap = 'butt';
+  for (const b of game.explore.bolts) drawBolt(ctx, b);
   // Additive particles
   for (const pt of game.particles) {
     if (!onScreen(pt.pos.x, pt.pos.y, 60)) continue;
@@ -207,6 +218,19 @@ export function render(game: Game, dt: number): void {
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
+
+  // Names of the sites found so far.
+  ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  for (const site of game.explore.active) {
+    if (game.explore.state(site.id) !== 'known' || site.kind === 'outpost') continue;
+    if (!onScreen(site.pos.x, site.pos.y, site.radius)) continue;
+    const y = site.pos.y - (site.kind === 'storm' || site.kind === 'well' ? site.radius * 0.6 : 160);
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = SITE_INFO[site.kind].color;
+    ctx.fillText(site.name.toUpperCase(), site.pos.x, y);
+  }
+  ctx.globalAlpha = 1;
 
   // Floating text
   ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
@@ -426,7 +450,8 @@ function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup, time: number): vo
       ctx.fill();
       break;
     case 'crystal':
-      ctx.fillStyle = '#3fc8e0';
+    case 'voidglass':
+      ctx.fillStyle = pk.kind === 'crystal' ? '#3fc8e0' : '#9a5ae0';
       ctx.beginPath();
       ctx.moveTo(0, -6);
       ctx.lineTo(3, 0);
@@ -435,7 +460,7 @@ function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup, time: number): vo
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#e0ffff';
+      ctx.fillStyle = pk.kind === 'crystal' ? '#e0ffff' : '#f0dcff';
       ctx.beginPath();
       ctx.moveTo(0, -6);
       ctx.lineTo(3, 0);
@@ -494,6 +519,43 @@ function drawScreenOverlay(game: Game): void {
       ctx.restore();
       ctx.fillText(`${wp.label} · ${d}m`, ex - Math.cos(a) * 30, ey - Math.sin(a) * 26);
     }
+  }
+
+  // Unknown signals on the scanner: a question mark at the screen's edge, pointing the way.
+  if (!player.dead) {
+    ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const { site, state } of game.explore.marked()) {
+      if (state !== 'signal') continue;
+      const d = dist(site.pos, player.pos);
+      if (d > SCAN_RANGE * 1.5) continue;
+      const s = camera.toScreen(site.pos);
+      const margin = 34;
+      const cx = camera.w / 2;
+      const cy = camera.h / 2;
+      let x = s.x;
+      let y = s.y;
+      if (x < margin || x > camera.w - margin || y < margin || y > camera.h - margin) {
+        const a = Math.atan2(s.y - cy, s.x - cx);
+        const k = Math.min((cx - margin) / Math.abs(Math.cos(a) || 1e-6), (cy - margin) / Math.abs(Math.sin(a) || 1e-6));
+        x = cx + Math.cos(a) * k;
+        y = cy + Math.sin(a) * k;
+      }
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = '#8fe3ff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#8fe3ff';
+      ctx.fillText('?', x, y + 1);
+      ctx.font = '10px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(`${(d / 1000).toFixed(1)}k`, x, y + 20);
+      ctx.font = 'bold 14px "Segoe UI", system-ui, sans-serif';
+    }
+    ctx.globalAlpha = 1;
+    ctx.textBaseline = 'alphabetic';
   }
 
   // Off-screen hostile indicators within sensor range

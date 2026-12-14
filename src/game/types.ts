@@ -1,6 +1,6 @@
-export type CargoResource = 'scrap' | 'ore' | 'crystal';
+export type CargoResource = 'scrap' | 'ore' | 'crystal' | 'voidglass';
 export type Resource = CargoResource | 'credits';
-export type FactionId = 'player' | 'guild' | 'reavers' | 'rust';
+export type FactionId = 'player' | 'guild' | 'reavers' | 'rust' | 'wayfarers';
 export type ModuleType =
   | 'core'
   | 'hull'
@@ -15,13 +15,15 @@ export type ModuleType =
 
 export type Cost = Partial<Record<Resource, number>>;
 
-export const CARGO_RESOURCES: CargoResource[] = ['scrap', 'ore', 'crystal'];
-export const ALL_RESOURCES: Resource[] = ['scrap', 'ore', 'crystal', 'credits'];
+export const CARGO_RESOURCES: CargoResource[] = ['scrap', 'ore', 'crystal', 'voidglass'];
+export const ALL_RESOURCES: Resource[] = ['scrap', 'ore', 'crystal', 'voidglass', 'credits'];
 
 export const RESOURCE_INFO: Record<Resource, { name: string; color: string; price: number }> = {
   scrap: { name: 'Scrap', color: '#c3ccd6', price: 2 },
   ore: { name: 'Ore', color: '#e0a060', price: 3 },
   crystal: { name: 'Crystal', color: '#7ff0ff', price: 9 },
+  /** Found only out in the Deep, in rich lodes and around gravity wells. */
+  voidglass: { name: 'Void Glass', color: '#c48bff', price: 30 },
   credits: { name: 'Credits', color: '#ffd65a', price: 1 },
 };
 

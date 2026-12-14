@@ -1,3 +1,4 @@
+import type { Ship } from './ship';
 import type { Cost, ModuleType } from './types';
 
 export interface WeaponDef {
@@ -168,5 +169,16 @@ export const MODULE_ORDER: ModuleType[] = [
   'shield',
   'reactor',
 ];
+
+/**
+ * MOTH's last resort: once every gun the player fitted has been shot off, the core's debris cutter fires
+ * instead. A pea-shooter, but a disarmed ship is never helpless. The player's ship only.
+ */
+export const CORE_GUN: WeaponDef = { damage: 5, cooldown: 0.5, speed: 900, range: 560, spread: 0.06, color: '#8fe3ff', size: 2.5 };
+
+/** True if the player's design has a gun but none is still attached: the core gun takes over. */
+export function coreGunActive(ship: Ship): boolean {
+  return ship.isPlayer && !ship.modules.some((m) => MODULES[m.type].weapon) && ship.design.some((c) => MODULES[c.type].weapon);
+}
 
 export const STARTING_UNLOCKS: ModuleType[] = ['hull', 'thruster', 'miner', 'cargo'];

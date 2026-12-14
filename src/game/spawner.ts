@@ -1,4 +1,5 @@
 import { Vec, add, dist, fromAngle } from '../core/vec';
+import { BIOMES, inDrift, regionAt, tierAt } from './universe';
 import { rng } from '../core/rng';
 import { makeAI, staggerWingmen, AIRole } from './ai';
 import { BALANCE } from './balance';
@@ -70,16 +71,19 @@ export class Spawner {
     if (this.timer > 0) return;
     this.timer = 5;
 
-    const count = (f: FactionId) => game.ships.filter((s) => !s.dead && s.faction === f && !s.questTag).length;
+    this.deep(game);
+    const count = (f: FactionId) => game.ships.filter((s) => !s.dead && s.faction === f && !s.questTag && !s.roamer).length;
     const flag = (k: string) => !!game.flags[k];
     const q = game.quests;
 
     // --- Reavers: none until the player has met them, then steadily more.
-    const reaverCap = flag('act1Complete') ? 10 : flag('reaverPressure') ? 8 : q.isComplete('m4_scouts') ? 5 : 0;
+    // Few enough that packs rarely meet the player together: losses only come back at a station, so two packs at
+    // once is a much harder fight than two in a row (see tools/fightsim.ts, `packs`).
+    const stage: PackStage = q.isComplete('m7_reavers') ? 'packs' : flag('reaverPressure') ? 'pairs' : 'lone';
+    const reaverCap = flag('act1Complete') ? 10 : stage === 'packs' ? 6 : stage === 'pairs' ? 4 : q.isComplete('m4_scouts') ? 5 : 0;
     if (count('reavers') < reaverCap) {
       const pos = this.findSpawnPoint(game, 1800);
       if (pos) {
-        const stage: PackStage = q.isComplete('m7_reavers') ? 'packs' : flag('reaverPressure') ? 'pairs' : 'lone';
         const ships = spawnGroup(game, reaverPack(stage, flag('rustAwake')), 'reavers', pos, 0, 120, 'raider');
         staggerWingmen(ships, BALANCE.wingmanWait);
       }
@@ -101,6 +105,37 @@ export class Spawner {
       const pool: TemplateId[] = flag('act1Complete') ? ['rust_husk', 'rust_husk', 'rust_hulk'] : ['rust_husk'];
       spawnShip(game, rng.pick(pool), 'rust', add(hollow.pos, fromAngle(rng.range(0, 6.28), rng.range(200, 900))), 'husk');
     }
+  }
+
+  /**
+   * The Deep: whatever lives out there finds you. How many hostiles roam near the player rises with the danger
+   * tier (distance from the Drift) and depends on the region: Reaver packs in most places, the Rust where wrecks
+   * pile up, very little in the empty dark. They spawn out of sight and wander near where they appeared, so
+   * they're patrols you run into, and they're dropped once the player is long gone.
+   */
+  private deep(game: Game): void {
+    const p = game.player;
+    for (const s of game.ships) if (s.roamer && !s.dead && dist(s.pos, p.pos) > 9000) s.dead = true;
+    const region = regionAt(p.pos);
+    if (!region || p.dead) return;
+    const tier = tierAt(p.pos);
+    const info = BIOMES[region.biome];
+    const cap = Math.round(Math.min(6, 1 + tier) * info.danger);
+    const near = game.ships.filter((s) => s.roamer && !s.dead && dist(s.pos, p.pos) < 7000).length;
+    if (near >= cap || !rng.chance(0.5)) return;
+    // Out of sight, and not on top of an outpost.
+    const pos = add(p.pos, fromAngle(rng.range(0, Math.PI * 2), rng.range(2600, 3600)));
+    if (inDrift(pos) || game.stations.some((st) => dist(st.pos, pos) < 1600)) return;
+    let ships: Ship[];
+    if (rng.chance(info.rust)) {
+      const pool: TemplateId[] = tier >= 3 ? ['rust_husk', 'rust_husk', 'rust_hulk'] : ['rust_husk'];
+      ships = spawnGroup(game, Array.from({ length: rng.int(1, Math.min(3, tier)) }, () => rng.pick(pool)), 'rust', pos, 0, 140, 'husk');
+    } else {
+      const stage: PackStage = tier >= 2 ? 'packs' : 'pairs';
+      ships = spawnGroup(game, reaverPack(stage, tier >= 3), 'reavers', pos, 0, 120, 'raider');
+      staggerWingmen(ships, BALANCE.wingmanWait);
+    }
+    for (const s of ships) s.roamer = true;
   }
 
   /** A random point in the sector away from the player and away from Haven's guns. */

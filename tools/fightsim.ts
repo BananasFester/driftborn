@@ -6,13 +6,16 @@
  *   sim.batch({ build: sim.BUILDS.m4, foes: 'scouts' }, 40)            // the Uninvited Guests quest fight
  *   sim.batch({ build: sim.BUILDS.m7, foes: ['reaver_raider', 'reaver_scout'], skill: 'poor' }, 40)
  *   sim.batch({ build: sim.BUILDS.m7Reactor, foes: 'pairs', style: 'circle' }, 60)  // random Clipping Wings packs
+ *   sim.batch({ build: sim.BUILDS.m7, foes: 'pairs', packs: 2 }, 30)  // two packs meeting the player at once
  *   sim.damageTaken(['reaver_raider'], 'circle')                         // dps a foe lands on a pilot who never shoots
  *
  * Pilots: `style` is how they fly (still; circle at mid range; kite, circling near the edge of blaster range;
  * charge), `skill` how well they aim (good leads fully with little scatter, poor shoots at where the target is now). Each fight starts a new game, fits the
  * build, spawns the foes 800-950 units out with the player as their target, and runs until one side is dead.
  * Afterwards the game goes back to the title screen, so start or continue from there to play again.
- * Results are averages: `hullLeft` is the share of max hull left after the fights won.
+ * A foe counts as beaten once destroyed, disarmed (raiders leave when their guns are shot off; quest targets
+ * don't), or fled beyond 2000 units. Results are averages: `hullLeft` is the share of max hull left after the fights won (missing
+ * modules count as lost hull).
  */
 import { BALANCE } from '../src/game/balance';
 import type { Game } from '../src/game/game';
@@ -32,6 +35,8 @@ export interface FightOptions {
    * that point in the story; otherwise the templates to spawn as Reavers.
    */
   foes: 'scouts' | PackStage | TemplateId[];
+  /** How many packs arrive at once, each staggered on its own as the spawner's are (packs that meet). Default 1. */
+  packs?: number;
   /** Reaver wingmen wait their turn, as the spawner's packs do. Default true. */
   staggered?: boolean;
   style?: Style;
@@ -104,6 +109,7 @@ function makePilot(style: Style, skill: Skill | null): (dt: number) => void {
     let best: Ship | null = null;
     let bd = Infinity;
     for (const s of hostiles()) {
+      if (s.ai?.fleeing) continue;
       const score = Math.hypot(s.pos.x - p.pos.x, s.pos.y - p.pos.y) + (s.ai?.holdFor ? 400 : 0);
       if (score < bd) {
         bd = score;
@@ -146,19 +152,21 @@ function stage(opts: FightOptions): Ship[] {
   game.newGame();
   skipDialogue();
   game.player.setModules(opts.build);
-  game.player.hull = game.player.stats.maxHull * (opts.hull ?? 1);
+  game.player.setHealth(opts.hull ?? 1);
   if (opts.foes === 'scouts') {
     game.quests.start('m4_scouts');
     skipDialogue();
   } else {
     game.flags.reaverPressure = true;
-    const templates = typeof opts.foes === 'string' ? reaverPack(opts.foes, false) : opts.foes;
-    const ships = spawnGroup(game, templates, 'reavers', game.player.pos, 800, 950, 'raider');
-    for (const s of ships) {
-      s.ai!.target = game.player;
-      s.ai!.aggroRange = 2000;
+    for (let i = 0; i < (opts.packs ?? 1); i++) {
+      const templates = typeof opts.foes === 'string' ? reaverPack(opts.foes, false) : opts.foes;
+      const ships = spawnGroup(game, templates, 'reavers', game.player.pos, 800, 950, 'raider');
+      for (const s of ships) {
+        s.ai!.target = game.player;
+        s.ai!.aggroRange = 2000;
+      }
+      if (opts.staggered ?? true) staggerWingmen(ships, BALANCE.wingmanWait);
     }
-    if (opts.staggered ?? true) staggerWingmen(ships, BALANCE.wingmanWait);
   }
   return hostiles();
 }
@@ -186,6 +194,14 @@ export interface FightResult {
   timedOut: boolean;
 }
 
+/** Destroyed; disarmed (a raider with its guns shot off leaves the fight, unless it's a quest target); or fled beyond 2000 units. */
+function beaten(foe: Ship): boolean {
+  if (foe.dead) return true;
+  if (!foe.questTag && foe.stats.dps === 0) return true;
+  const p = game.player;
+  return !!foe.ai?.fleeing && Math.hypot(foe.pos.x - p.pos.x, foe.pos.y - p.pos.y) > 2000;
+}
+
 function runFight(opts: FightOptions): FightResult {
   const foes = stage(opts);
   pilot = makePilot(opts.style ?? 'still', opts.skill ?? 'ok');
@@ -193,12 +209,12 @@ function runFight(opts: FightOptions): FightResult {
   const t0 = game.time;
   const limit = opts.timeout ?? 240;
   let lowest = p.hull;
-  while (game.time - t0 < limit && !p.dead && !foes.every((f) => f.dead)) {
+  while (game.time - t0 < limit && !p.dead && !foes.every(beaten)) {
     raw.update(1 / 60);
     lowest = Math.min(lowest, p.hull);
   }
   const max = p.stats.maxHull;
-  const win = !p.dead && foes.every((f) => f.dead);
+  const win = !p.dead && foes.every(beaten);
   return { win, hull: p.dead ? 0 : p.hull / max, lowest: lowest / max, time: game.time - t0, timedOut: game.time - t0 >= limit };
 }
 
@@ -227,18 +243,20 @@ export function batch(opts: FightOptions, n = 30) {
 
 /** Damage per second the foes land on an unkillable pilot who flies `style` and never shoots back. */
 export function damageTaken(foes: TemplateId[], style: Style, seconds = 60, balance?: Partial<Knobs>): number {
-  // No field repair: it would cap the huge hull at max and count the drop as damage.
-  return withBalance({ repairRate: 0, ...balance }, () => {
+  return withBalance(balance, () => {
     stage({ build: BUILDS.m7, foes });
-    const p = game.player;
-    p.hull = 1e9;
-    pilot = makePilot(style, null);
+    // Count what lands on the player instead of applying it.
     let taken = 0;
-    let last = p.hull;
-    for (let i = 0; i < seconds * 60; i++) {
-      raw.update(1 / 60);
-      taken += Math.max(0, last - p.hull);
-      last = p.hull;
+    const damageShip = game.damageShip;
+    game.damageShip = function (this: Game, ship, amount, ...rest) {
+      if (ship.isPlayer) taken += amount;
+      else damageShip.call(this, ship, amount, ...rest);
+    };
+    pilot = makePilot(style, null);
+    try {
+      for (let i = 0; i < seconds * 60; i++) raw.update(1 / 60);
+    } finally {
+      game.damageShip = damageShip;
     }
     return +(taken / seconds).toFixed(1);
   });

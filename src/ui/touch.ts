@@ -202,15 +202,22 @@ export class TouchControls {
     let dx = x - s.bx;
     let dy = y - s.by;
     const d = Math.hypot(dx, dy);
-    // Dragging past the rim pulls the base along, so the stick never "runs out".
     if (d > R) {
-      s.bx = x - (dx / d) * R;
-      s.by = y - (dy / d) * R;
-      dx = x - s.bx;
-      dy = y - s.by;
+      if (s === this.move) {
+        // The steering stick stays where the thumb landed: past the rim the knob stops at the edge (full
+        // deflection) and the thumb can slide back without the stick having wandered off under it.
+        dx = (dx / d) * R;
+        dy = (dy / d) * R;
+      } else {
+        // Dragging the aim stick past the rim pulls the base along, so it never "runs out".
+        s.bx = x - (dx / d) * R;
+        s.by = y - (dy / d) * R;
+        dx = x - s.bx;
+        dy = y - s.by;
+      }
     }
-    s.kx = x;
-    s.ky = y;
+    s.kx = s.bx + dx;
+    s.ky = s.by + dy;
     const m = Math.min(1, Math.hypot(dx, dy) / R);
     const k = m < DEAD ? 0 : (m - DEAD) / (1 - DEAD);
     s.mag = k;

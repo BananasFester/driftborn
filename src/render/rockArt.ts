@@ -82,15 +82,23 @@ export function prefetchRocks(rocks: Rock[], x0: number, y0: number, x1: number,
 }
 
 function stoneSprite(rock: Rock): RockSprite {
-  const crystal = rock.kind === 'crystal';
-  return renderStone(rock.baseRadius, rock.shape, rock.id * 7919, crystal ? 'crystal' : 'ore', RPX);
+  const style: StoneStyle = rock.exotic ? 'void' : rock.kind === 'crystal' ? 'crystal' : 'ore';
+  return renderStone(rock.baseRadius, rock.shape, rock.id * 7919, style, RPX);
 }
 
-export type StoneStyle = 'ore' | 'crystal' | 'moon';
+/** 'void': void glass, a violet crystal found in the Deep. */
+export type StoneStyle = 'ore' | 'crystal' | 'moon' | 'void';
+
+/** Shard colours: lit facet ramp, shadowed facet ramp, edge highlight, outline, glow. */
+const SHARDS = {
+  crystal: { lit: ['#1b5d70', '#5fd6e8', '#e8ffff'], dark: ['#0b2630', '#2a8fa6'], edge: 'rgba(220,255,255,0.8)', line: 'rgba(5,20,28,0.9)', glow: 'rgba(90,220,255,0.55)', glowShadow: '#5fe8ff' },
+  void: { lit: ['#3a1d6e', '#a46cf0', '#f6e8ff'], dark: ['#170a30', '#6a3ab0'], edge: 'rgba(240,220,255,0.8)', line: 'rgba(16,6,30,0.9)', glow: 'rgba(180,110,255,0.55)', glowShadow: '#c48bff' },
+};
+type ShardColors = (typeof SHARDS)['crystal'];
 
 /** Shaded, cratered rock. Also used for station cores. */
 export function renderStone(R: number, shape: number[], seed: number, style: StoneStyle, RPX: number): RockSprite {
-  const crystal = style === 'crystal';
+  const crystal = style === 'crystal' || style === 'void';
   const size = R * 2.6;
   const S = Math.ceil(size * RPX);
   const c = S / 2;
@@ -147,12 +155,14 @@ export function renderStone(R: number, shape: number[], seed: number, style: Sto
   const [cv, g] = makeCanvas(S, S);
   const img = g.createImageData(S, S);
   const d = img.data;
-  const stops: [number, RGB][] = crystal
+  const stops: [number, RGB][] = style === 'void'
+    ? [[0, hex('#1a1622')], [0.45, hex('#353045')], [0.8, hex('#52495f')], [1, hex('#71687e')]]
+    : crystal
     ? [[0, hex('#1c2128')], [0.45, hex('#39434f')], [0.8, hex('#56626f')], [1, hex('#76818c')]]
     : style === 'moon'
       ? [[0, hex('#1d1c20')], [0.4, hex('#3b3a40')], [0.75, hex('#5c5a60')], [1, hex('#78757a')]]
       : [[0, hex('#2c241f')], [0.4, hex('#54453a')], [0.75, hex('#7a6655')], [1, hex('#988270')]];
-  const ore: RGB = crystal ? hex('#3fb8d0') : style === 'moon' ? hex('#8a3a3a') : hex('#d88d3c');
+  const ore: RGB = style === 'void' ? hex('#a46cf0') : crystal ? hex('#3fb8d0') : style === 'moon' ? hex('#8a3a3a') : hex('#d88d3c');
   const rimCol: RGB = crystal ? [60, 120, 170] : [90, 70, 130];
   const step = 2 / RPX;
   for (let py = 1; py < S - 1; py++) {
@@ -208,14 +218,14 @@ export function renderStone(R: number, shape: number[], seed: number, style: Sto
       const len = R * (0.45 + rnd() * 0.55);
       const wid = R * (0.1 + rnd() * 0.1);
       const tilt = a + (rnd() - 0.5) * 0.8;
-      shard(g, gg, Math.cos(a) * base, Math.sin(a) * base, tilt, len, wid, rnd);
+      shard(g, gg, Math.cos(a) * base, Math.sin(a) * base, tilt, len, wid, rnd, SHARDS[style === 'void' ? 'void' : 'crystal']);
     }
     glow = gc;
   }
   return { cv, glow, size };
 }
 
-function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: number, y: number, a: number, len: number, wid: number, rnd: () => number): void {
+function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: number, y: number, a: number, len: number, wid: number, rnd: () => number, col: ShardColors): void {
   g.save();
   g.translate(x, y);
   g.rotate(a);
@@ -232,9 +242,9 @@ function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: num
   g.fill();
   // Lit facet.
   const lg = g.createLinearGradient(0, 0, tip, 0);
-  lg.addColorStop(0, '#1b5d70');
-  lg.addColorStop(0.6, '#5fd6e8');
-  lg.addColorStop(1, '#e8ffff');
+  lg.addColorStop(0, col.lit[0]);
+  lg.addColorStop(0.6, col.lit[1]);
+  lg.addColorStop(1, col.lit[2]);
   g.fillStyle = lg;
   g.beginPath();
   g.moveTo(0, -wid * 0.6);
@@ -244,8 +254,8 @@ function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: num
   g.fill();
   // Shadowed facet.
   const dg = g.createLinearGradient(0, 0, tip, 0);
-  dg.addColorStop(0, '#0b2630');
-  dg.addColorStop(1, '#2a8fa6');
+  dg.addColorStop(0, col.dark[0]);
+  dg.addColorStop(1, col.dark[1]);
   g.fillStyle = dg;
   g.beginPath();
   g.moveTo(0, 0);
@@ -254,7 +264,7 @@ function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: num
   g.lineTo(0, wid * 0.6);
   g.fill();
   // Edges.
-  g.strokeStyle = 'rgba(220,255,255,0.8)';
+  g.strokeStyle = col.edge;
   g.lineWidth = 0.35;
   g.beginPath();
   g.moveTo(0, 0);
@@ -262,7 +272,7 @@ function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: num
   g.moveTo(sh, -wid * 0.5);
   g.lineTo(tip, 0);
   g.stroke();
-  g.strokeStyle = 'rgba(5,20,28,0.9)';
+  g.strokeStyle = col.line;
   g.lineWidth = 0.3;
   g.beginPath();
   g.moveTo(0, -wid * 0.6);
@@ -286,8 +296,8 @@ function shard(g: CanvasRenderingContext2D, gl: CanvasRenderingContext2D, x: num
   gl.save();
   gl.translate(x, y);
   gl.rotate(a);
-  gl.fillStyle = 'rgba(90,220,255,0.55)';
-  gl.shadowColor = '#5fe8ff';
+  gl.fillStyle = col.glow;
+  gl.shadowColor = col.glowShadow;
   gl.shadowBlur = 14 * ART_SCALE;
   gl.beginPath();
   gl.moveTo(0, -wid * 0.5);

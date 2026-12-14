@@ -2,7 +2,7 @@ import { audio } from '../audio/audio';
 import { CELL, GRID_LIMIT } from '../game/constants';
 import type { Game } from '../game/game';
 import { MODULES, MODULE_ORDER } from '../game/modules';
-import { canAttach, computeStats, isConnected } from '../game/ship';
+import { type ModuleCell, canAttach, computeStats, isConnected } from '../game/ship';
 import { ALL_RESOURCES, Cost, ModuleType, RESOURCE_INFO, Resource, costText } from '../game/types';
 import { drawShipArt } from '../render/shipArt';
 import { device, hints } from './controls';
@@ -68,7 +68,7 @@ export class BuildUI {
     let v: View = { x0: -GRID_LIMIT, x1: GRID_LIMIT, y0: -GRID_LIMIT, y1: GRID_LIMIT };
     const full = fullCs >= 38;
     if (!full) {
-      const cells = this.game.player.cells;
+      const cells = this.game.player.design;
       const minX = Math.min(...cells.map((c) => c.x));
       const maxX = Math.max(...cells.map((c) => c.x));
       const minY = Math.min(...cells.map((c) => c.y));
@@ -136,12 +136,19 @@ export class BuildUI {
     if (this.place(x, y)) this.touchSel = null;
   }
 
+  /** What a click on a free cell fits: the selected module, or the one shot off from there. */
+  private placing(x: number, y: number): { type: ModuleType; rebuild: boolean } {
+    const ghost = this.game.player.designAt(x, y);
+    return ghost ? { type: ghost.type, rebuild: true } : { type: this.selected, rebuild: false };
+  }
+
   private placeCheck(x: number, y: number): string | null {
     const g = this.game;
     const p = g.player;
-    const def = MODULES[this.selected];
     if (p.moduleAt(x, y)) return null; // hovering an existing module: removal, not placement
-    if (!canAttach(p.cells, x, y)) return 'Must attach to the frame';
+    const { type, rebuild } = this.placing(x, y);
+    const def = MODULES[type];
+    if (!canAttach(p.cells, x, y)) return rebuild ? 'Rebuild what it was attached to first' : 'Must attach to the frame';
     if (!g.canAfford(def.cost)) return `Need ${costText(def.cost)}`;
     if (def.power > 0 && p.stats.powerUse + def.power > p.stats.powerGen) return `Not enough power (needs ${def.power})`;
     return '';
@@ -156,11 +163,11 @@ export class BuildUI {
       g.msg(reason, '#ff9a5e');
       return false;
     }
-    const def = MODULES[this.selected];
+    const { type } = this.placing(x, y);
     audio.sfx('build_place');
-    g.pay(def.cost);
-    g.player.setModules([...g.player.cells, { x, y, type: this.selected }]);
-    g.bus.emit({ type: 'built', module: this.selected });
+    g.pay(MODULES[type].cost);
+    g.player.fit({ x, y, type });
+    g.bus.emit({ type: 'built', module: type });
     g.ui.renderPanel();
     return true;
   }
@@ -174,11 +181,12 @@ export class BuildUI {
   private removeCheck(x: number, y: number): string {
     const g = this.game;
     const p = g.player;
-    const m = p.moduleAt(x, y);
+    const m = p.designAt(x, y);
     if (!m) return 'Nothing there';
     if (m.type === 'core') return 'The core stays';
-    const rest = p.cells.filter((c) => !(c.x === x && c.y === y));
-    if (!isConnected(rest)) return 'Would cut off other modules';
+    const off = (c: ModuleCell) => !(c.x === x && c.y === y);
+    if (!isConnected(p.design.filter(off)) || !isConnected(p.cells.filter(off))) return 'Would cut off other modules';
+    const rest = p.cells.filter(off);
     const after = computeStats(rest);
     if (after.powerUse > after.powerGen) return 'Other modules need this power';
     if (after.cargo < p.stats.cargo && after.cargo < g.cargoUsed()) return 'Cargo would not fit';
@@ -194,10 +202,13 @@ export class BuildUI {
       return;
     }
     audio.sfx('build_remove');
-    const m = g.player.moduleAt(x, y)!;
-    const back = this.refund(MODULES[m.type].cost);
-    for (const [r, n] of Object.entries(back)) g.cargo[r as Resource] += n ?? 0;
-    g.player.setModules(g.player.cells.filter((c) => !(c.x === x && c.y === y)));
+    const m = g.player.designAt(x, y)!;
+    // A shot-off module is only dropped from the design: there's nothing left of it to salvage.
+    if (g.player.moduleAt(x, y)) {
+      const back = this.refund(MODULES[m.type].cost);
+      for (const [r, n] of Object.entries(back)) g.cargo[r as Resource] += n ?? 0;
+    }
+    g.player.unfit(x, y);
     g.bus.emit({ type: 'removed', module: m.type });
     g.ui.renderPanel();
   }
@@ -244,6 +255,22 @@ export class BuildUI {
     drawShipArt(ctx, g.player.modules, 'player', { time: performance.now() / 1000, modules: g.player.modules, thrust: 0.3 });
     ctx.restore();
 
+    // Shot-off modules: ghosts in the design, waiting to be rebuilt.
+    for (const c of g.player.missing) {
+      ctx.save();
+      ctx.globalAlpha = 0.2;
+      ctx.translate(cx + c.x * cs, cy + c.y * cs);
+      ctx.scale(k, k);
+      drawShipArt(ctx, [{ x: 0, y: 0, type: c.type }], 'player', { time: 0 });
+      ctx.restore();
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = 'rgba(255,140,90,0.7)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(cx + c.x * cs - cs / 2 + 2, cy + c.y * cs - cs / 2 + 2, cs - 4, cs - 4);
+      ctx.restore();
+    }
+
     if (this.hover) {
       const { x, y } = this.hover;
       const sx = cx + x * cs - cs / 2;
@@ -259,6 +286,7 @@ export class BuildUI {
         const label = reason || (device.touch ? `Tap again to remove ${what}` : `Right-click: remove ${what}`);
         this.tooltip(ctx, label, sx + cs / 2, sy - 10, reason ? '#ff9a5e' : '#ffd8a0');
       } else {
+        const { type, rebuild } = this.placing(x, y);
         reason = this.placeCheck(x, y) ?? '';
         if (!reason) {
           ctx.save();
@@ -266,13 +294,15 @@ export class BuildUI {
           // Drawn at the origin and moved into place, so every cell shares one cached sprite.
           ctx.translate(cx + x * cs, cy + y * cs);
           ctx.scale(k, k);
-          drawShipArt(ctx, [{ x: 0, y: 0, type: this.selected }], 'player', { time: performance.now() / 1000 });
+          drawShipArt(ctx, [{ x: 0, y: 0, type }], 'player', { time: performance.now() / 1000 });
           ctx.restore();
         }
         ctx.strokeStyle = reason ? 'rgba(255,77,94,0.8)' : '#9be37a';
         ctx.lineWidth = 2;
         ctx.strokeRect(sx + 1, sy + 1, cs - 2, cs - 2);
-        this.tooltip(ctx, reason || `${MODULES[this.selected].name}: ${costText(MODULES[this.selected].cost)}`, sx + cs / 2, sy - 10, reason ? '#ff9a5e' : '#c8f5b0');
+        const offer = `${rebuild ? 'Rebuild ' : ''}${MODULES[type].name}: ${costText(MODULES[type].cost)}`;
+        const drop = rebuild && !device.touch && !this.removeCheck(x, y) ? ' · Right-click: drop it from the design' : '';
+        this.tooltip(ctx, (reason || offer) + drop, sx + cs / 2, sy - 10, reason ? '#ff9a5e' : '#c8f5b0');
       }
     }
   }

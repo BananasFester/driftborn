@@ -1,10 +1,12 @@
 import { len } from '../core/vec';
 import { FACTIONS } from '../game/factions';
 import type { Game } from '../game/game';
-import { RESOURCE_INFO } from '../game/types';
+import { CARGO_RESOURCES, RESOURCE_INFO } from '../game/types';
 import { device } from './controls';
 import { esc } from './html';
 import { drawMinimap } from './minimap';
+import { roman } from '../game/explore';
+import { BIOMES, regionAt } from '../game/universe';
 
 interface Message {
   text: string;
@@ -27,6 +29,7 @@ export class Hud {
   private hullFill: HTMLElement;
   private shieldFill: HTMLElement;
   private minimap: HTMLCanvasElement;
+  private region: HTMLElement;
   private cache = new Map<HTMLElement, string>();
   private messages: Message[] = [];
   private cargoFull = false;
@@ -49,8 +52,9 @@ export class Hud {
       <div class="panel hud-quest"></div>
       <div class="hud-messages"></div>
       <div class="hud-prompt"></div>
-      <canvas class="minimap" width="200" height="200"></canvas>
-      <div class="hud-keys"><kbd>B</kbd> build · <kbd>J</kbd> journal · <kbd>C</kbd> cargo · <kbd>E</kbd> dock · <kbd>Esc</kbd> pause</div>`;
+      <canvas class="minimap" width="200" height="200" title="Star map"></canvas>
+      <div class="hud-region"></div>
+      <div class="hud-keys"><kbd>B</kbd> build · <kbd>J</kbd> journal · <kbd>M</kbd> map · <kbd>C</kbd> cargo · <kbd>E</kbd> dock · <kbd>Esc</kbd> pause</div>`;
     this.status = root.querySelector('.hud-stats')!;
     this.cargoBtn = root.querySelector('.hud-cargo-btn')!;
     this.cargoFill = this.cargoBtn.querySelector('b')!;
@@ -64,6 +68,9 @@ export class Hud {
     this.hullFill = root.querySelector('.bar-fill.hull')!;
     this.shieldFill = root.querySelector('.bar-fill.shield')!;
     this.minimap = root.querySelector('.minimap')!;
+    // The radar opens the star map (the touch way in; M on a keyboard).
+    this.minimap.addEventListener('click', () => this.game.ui.openMap());
+    this.region = root.querySelector('.hud-region')!;
   }
 
   setVisible(v: boolean): void {
@@ -90,13 +97,14 @@ export class Hud {
     this.hullFill.style.width = `${(p.hull / s.maxHull) * 100}%`;
     this.shieldFill.style.width = s.maxShield ? `${(p.shield / s.maxShield) * 100}%` : '0%';
 
-    const res = (['scrap', 'ore', 'crystal'] as const)
+    const res = CARGO_RESOURCES.filter((r) => r !== 'voidglass' || g.cargo[r] > 0)
       .map((r) => `<span style="color:${RESOURCE_INFO[r].color}">${RESOURCE_INFO[r].name} ${g.cargo[r]}</span>`)
       .join(' ');
     this.set(
       this.status,
       `<div>${Math.ceil(p.hull)}/${s.maxHull} hull${s.maxShield ? ` · ${Math.ceil(p.shield)}/${s.maxShield} shield` : ''}</div>
        ${g.repairing() ? '<div class="hud-repair">Repairing hull</div>' : ''}
+       ${p.missing.length && !p.dead ? `<div class="hud-lost">${p.missing.length} module${p.missing.length > 1 ? 's' : ''} lost · dock to rebuild</div>` : ''}
        <div>${res}</div>`,
     );
     this.set(this.cargoFill, `${g.cargoUsed()}/${s.cargo}`);
@@ -152,5 +160,12 @@ export class Hud {
     this.set(this.prompt, prompt);
 
     if (++this.mapTick % 3 === 0) drawMinimap(g, this.minimap);
+    const region = regionAt(p.pos);
+    this.set(
+      this.region,
+      region
+        ? `<span style="color:${BIOMES[region.biome].color}">${esc(region.name)}</span> · <span class="${region.tier >= 3 ? 'neg' : 'dim'}">Danger ${roman(region.tier)}</span>`
+        : '<span class="dim">The Drift</span>',
+    );
   }
 }

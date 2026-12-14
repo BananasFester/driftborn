@@ -4,6 +4,7 @@ import { MODULES } from '../game/modules';
 import { hasSave } from '../game/save';
 import { CargoResource, ModuleType, RESOURCE_INFO } from '../game/types';
 import { BuildUI } from './build';
+import { StarMap } from './starmap';
 import { Dialogue } from './dialogue';
 import { Hud } from './hud';
 import {
@@ -14,6 +15,8 @@ import {
   nowPlayingText,
   optionsHtml,
   pauseHtml,
+  REPAIR_PER_HP,
+  rebuildPrice,
   repairCost,
   sellPrice,
   stationHtml,
@@ -25,6 +28,7 @@ export class UI {
   readonly hud: Hud;
   readonly dialogue: Dialogue;
   readonly build: BuildUI;
+  readonly map: StarMap;
   private game: Game;
   private overlay: HTMLElement;
   private confirmNew = false;
@@ -37,6 +41,7 @@ export class UI {
     this.hud = new Hud(game, document.getElementById('hud')!);
     this.dialogue = new Dialogue(document.getElementById('dialogue')!);
     this.build = new BuildUI(game);
+    this.map = new StarMap(game);
     this.overlay.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
       if (el && !(el as HTMLButtonElement).disabled) {
@@ -69,8 +74,10 @@ export class UI {
   }
 
   show(panel: Panel): void {
-    if (['pause', 'journal', 'cargo', 'options'].includes(panel) && panel !== this.game.panel) audio.sfx('ui_open');
+    if (['pause', 'journal', 'cargo', 'options', 'map'].includes(panel) && panel !== this.game.panel) audio.sfx('ui_open');
+    const opening = panel !== this.game.panel;
     this.game.panel = panel;
+    this.mapFresh = opening;
     if (panel !== 'title') this.confirmNew = false;
     this.renderPanel();
   }
@@ -104,13 +111,26 @@ export class UI {
       case 'build':
         html = this.build.sidebarHtml();
         break;
+      case 'map':
+        html = this.map.html();
+        break;
       case 'none':
         break;
     }
     this.overlay.innerHTML = html;
+    if (g.panel === 'map') this.map.attach(this.overlay, this.mapFresh);
+    this.mapFresh = false;
   }
 
   private lastSig = '';
+  /** The map was just opened (centre it on the ship), rather than redrawn. */
+  private mapFresh = false;
+
+  /** The star map. */
+  openMap(): void {
+    if (!this.game.started || this.game.player.dead) return;
+    this.show('map');
+  }
 
   private npTimer = 0;
 
@@ -171,6 +191,26 @@ export class UI {
       case 'journal':
         this.show('journal');
         break;
+      case 'map':
+        this.openMap();
+        break;
+      case 'close-map':
+        this.show(g.dockedAt ? 'station' : 'none');
+        break;
+      case 'map-zoom':
+        this.map.zoom(arg === 'in' ? 1.5 : 1 / 1.5);
+        this.map.draw();
+        break;
+      case 'map-centre':
+        this.map.centreOn(g.player.pos);
+        this.map.draw();
+        break;
+      case 'map-home': {
+        const h = g.station('haven');
+        if (h) this.map.centreOn(h.pos);
+        this.map.draw();
+        break;
+      }
       case 'close-journal':
         this.show(g.dockedAt ? 'station' : 'none');
         break;
@@ -202,6 +242,15 @@ export class UI {
       case 'repair':
         this.repair();
         break;
+      case 'sell-survey': {
+        const paid = g.explore.sellSurvey(g);
+        if (paid > 0) {
+          audio.sfx('credits');
+          g.msg(`Sold survey data for ${paid} credits.`, '#ffd65a');
+          this.renderPanel();
+        }
+        break;
+      }
       case 'buy':
         this.buy(arg as ModuleType);
         break;
@@ -244,10 +293,15 @@ export class UI {
 
   private repair(): void {
     const g = this.game;
-    const cost = Math.min(repairCost(g), g.cargo.credits);
-    if (cost <= 0) return;
+    if (repairCost(g) <= 0 || g.cargo.credits <= 0) return;
+    // Patch what's damaged, then rebuild what's missing, as far as the money goes.
+    const cost = Math.ceil(g.player.repairWith(g.cargo.credits, REPAIR_PER_HP, rebuildPrice));
+    if (cost <= 0) {
+      audio.sfx('error');
+      g.msg(`Not enough credits to rebuild the next module.`, '#ff9a5e');
+      return;
+    }
     g.cargo.credits -= cost;
-    g.player.hull = Math.min(g.player.stats.maxHull, g.player.hull + cost * 2);
     audio.sfx('repair');
     g.msg(`Repaired for ${cost} cr`, '#9be37a');
     this.renderPanel();

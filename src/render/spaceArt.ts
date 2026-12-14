@@ -1,5 +1,6 @@
 import type { Camera } from '../core/camera';
 import { coarse } from '../core/platform';
+import type { Sky } from '../game/universe';
 import { fbm, hash2, hex, makeCanvas, mix, prng, ramp, ridged, rgb, type RGB } from './noise';
 
 /**
@@ -56,6 +57,23 @@ const NEBULAE: NebulaDef[] = [
     at: { x: -3200, y: 2400 },
     reach: 3600,
     cover: 0.36,
+  },
+  // The Deep only (no place in the Drift): ion-storm veils, and the ashen grey of the wreck graveyards.
+  {
+    seed: 67,
+    stops: [[0, hex('#040d0c')], [0.3, hex('#10302c')], [0.55, hex('#2f6a5a')], [0.78, hex('#b39a4a')], [0.92, hex('#e8cf7a')], [1, hex('#fff2b8')]],
+    accent: hex('#5fd0c0'),
+    at: { x: 1e9, y: 1e9 },
+    reach: 1,
+    cover: 0.3,
+  },
+  {
+    seed: 79,
+    stops: [[0, hex('#07070a')], [0.3, hex('#1c1b24')], [0.55, hex('#3b3946')], [0.78, hex('#6c6878')], [0.92, hex('#a49cb0')], [1, hex('#d6cfe0')]],
+    accent: hex('#8a7a6a'),
+    at: { x: 1e9, y: 1e9 },
+    reach: 1,
+    cover: 0.34,
   },
 ];
 
@@ -357,7 +375,8 @@ function tiled(ctx: CanvasRenderingContext2D, img: HTMLCanvasElement, size: numb
   ctx.fillRect(0, 0, w, h);
 }
 
-export function drawSpace(ctx: CanvasRenderingContext2D, cam: Camera, time: number): void {
+/** `sky`: the Deep's palette mix over the camera (see universe.skyAt), or null in the Drift. */
+export function drawSpace(ctx: CanvasRenderingContext2D, cam: Camera, time: number, sky: Sky | null = null): void {
   initSpace();
   const { w, h } = cam;
   ctx.fillStyle = '#03040a';
@@ -375,7 +394,8 @@ export function drawSpace(ctx: CanvasRenderingContext2D, cam: Camera, time: numb
   // The base palette always covers the sky; regional palettes fade in on top.
   NEBULAE.forEach((n, i) => {
     const d = Math.hypot(cam.pos.x - n.at.x, cam.pos.y - n.at.y);
-    const a = i === 0 ? 0.85 : Math.min(1, Math.max(0, 1 - d / n.reach) ** 1.2 * 1.5);
+    let a = i === 0 ? 0.85 : Math.min(1, Math.max(0, 1 - d / n.reach) ** 1.2 * 1.5);
+    if (sky) a = a * (1 - sky.deep) + Math.min(1.2, sky.weights[i] ?? 0) * sky.deep;
     if (a < 0.02) return;
     ctx.globalAlpha = a;
     // Offset each palette's tile so their structures don't line up.
