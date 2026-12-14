@@ -34,16 +34,26 @@ export const FACTIONS: Record<FactionId, FactionInfo> = {
     color: '#b9a7ff',
     desc: 'Hermits, prospectors and runaways who keep lamps lit out in the Deep. They trade with anyone who docks politely, and they buy maps.',
   },
+  cartographers: {
+    name: 'Cartographer Sentinels',
+    short: 'Sentinels',
+    color: '#8fe3ff',
+    desc: 'Machines the Cartographers left to keep watch over their beacons. Whoever built them is long gone, and nobody ever told the sentinels to stand down.',
+  },
 };
 
 /** Fixed hostilities between NPC factions. The player's standing is driven by reputation instead. */
 const NPC_ENEMIES: Record<FactionId, FactionId[]> = {
   player: [],
-  guild: ['reavers', 'rust'],
-  reavers: ['guild', 'rust', 'wayfarers'],
-  rust: ['guild', 'reavers', 'player', 'wayfarers'],
-  wayfarers: ['reavers', 'rust'],
+  guild: ['reavers', 'rust', 'cartographers'],
+  reavers: ['guild', 'rust', 'wayfarers', 'cartographers'],
+  rust: ['guild', 'reavers', 'player', 'wayfarers', 'cartographers'],
+  wayfarers: ['reavers', 'rust', 'cartographers'],
+  cartographers: ['guild', 'reavers', 'rust', 'player', 'wayfarers'],
 };
+
+/** Factions nothing can reason with: their standing never moves. */
+const IMPLACABLE: FactionId[] = ['rust', 'cartographers'];
 
 export type Standing = 'hostile' | 'unfriendly' | 'neutral' | 'friendly' | 'allied';
 export const HOSTILE_AT = -25;
@@ -58,7 +68,7 @@ export const STANDING_COLOR: Record<Standing, string> = {
   allied: '#5ee0ff',
 };
 
-export const DEFAULT_REP: Record<FactionId, number> = { player: 100, guild: 0, reavers: -60, rust: -100, wayfarers: 0 };
+export const DEFAULT_REP: Record<FactionId, number> = { player: 100, guild: 0, reavers: -60, rust: -100, wayfarers: 0, cartographers: -100 };
 
 export class Reputation {
   values: Record<FactionId, number> = { ...DEFAULT_REP };
@@ -73,7 +83,7 @@ export class Reputation {
   }
 
   change(f: FactionId, delta: number): void {
-    if (f === 'player' || f === 'rust') return; // the Rust can't be reasoned with
+    if (f === 'player' || IMPLACABLE.includes(f)) return; // the Rust and the sentinels can't be reasoned with
     const v = clamp(this.values[f] + delta, -100, 100);
     if (v !== this.values[f]) {
       this.values[f] = v;
@@ -103,10 +113,10 @@ export class Reputation {
 
   /** Killing a faction's ship angers them and pleases their enemies. */
   playerKilled(f: FactionId): void {
-    if (f === 'rust' || f === 'player') return;
+    if (f === 'player' || IMPLACABLE.includes(f)) return;
     this.change(f, f === 'guild' ? -15 : -6);
     for (const enemy of NPC_ENEMIES[f]) {
-      if (enemy !== 'player' && enemy !== 'rust') this.change(enemy, 2);
+      if (enemy !== 'player' && !IMPLACABLE.includes(enemy)) this.change(enemy, 2);
     }
   }
 }

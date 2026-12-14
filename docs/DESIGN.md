@@ -31,14 +31,14 @@ All characters, factions, story and art are original.
   carves chunks out of whatever it cuts: the pieces tumble away, ore streaks into the hold, and a mined-out rock
   breaks apart (a wreck into hull sections).
 - **Build** (B): place modules on a grid attached to your core. Costs resources. Removing refunds 50%.
-- **Fight**: turret weapons aim at the cursor. Every hit lands on a module, and a module shot to pieces breaks off
+- **Fight**: turret weapons aim at the cursor (missiles lock onto the hostile nearest it). Every hit lands on a module, and a module shot to pieces breaks off
   (with anything that was attached through it). A ship dies when its core goes. Destroyed ships drop scrap,
   credits, sometimes blueprints. Shoot a raider's guns off and it's driven off: it runs for home and counts as
   beaten for quests ("Defeat 5 Reaver ships"), so there's no chasing it down. Quest targets fight to the end.
   NPC gunners are sloppier than you: they fire less often, scatter wider and lead a moving target badly, so
   flying around makes you a little harder to hit (and charging straight at them doubles the damage you take).
   Reaver packs send one ship in at a time: the others circle out of range until the one ahead dies, they're shot,
-  or 15 s pass (30 s for the third). Few enough Reavers roam the sector that packs rarely meet you together
+  or 15 s pass (30 s for the third). Missile boats and other long-range ships go in last. Few enough Reavers roam the sector that packs rarely meet you together
   (4 during Clipping Wings, 6 after, 10 after Act I): two packs at once is far harder than two in a row, because
   shot-off modules only come back at a station.
 - **Repair**: once Cold Start is done, MOTH patches damaged modules a little at a time when nothing has hit you
@@ -56,18 +56,55 @@ All characters, factions, story and art are original.
 
 ### Ship modules
 
-| Module | Role | Notes |
-|---|---|---|
-| Command Core | Bridge, small reactor (+12 power), weak jets | Always at 0,0; cannot be removed |
-| Hull Frame | Cheap HP and structure | |
-| Armor Plate | Heavy HP | Blueprint |
-| Thruster | Thrust + turning | Speed = thrust ÷ mass |
-| Cargo Hold | +40 cargo | |
-| Mining Laser | Extracts resources | |
-| Blaster | Fast, short-range turret | Unlocked by story |
-| Mass Cannon | Slow, long-range, heavy hit | Blueprint |
-| Shield Emitter | Regenerating damage absorption | Blueprint, story reward |
-| Reactor | +14 power | Blueprint |
+| Module | Kind | Rarity | Role | Where from |
+|---|---|---|---|---|
+| Command Core | frame | | Bridge, small reactor (+12 power), weak jets | Always at 0,0; cannot be removed |
+| Hull Frame | frame | common | Cheap HP and structure | Start |
+| Armor Plate | frame | common | Heavy HP | Graveyard Drift, Haven, drops |
+| Cargo Hold | frame | common | +40 cargo | Start |
+| Thruster | drive | common | Thrust + turning (speed = thrust ÷ mass) | Start |
+| Reactor | drive | common | +14 power | Haven, drops |
+| Mining Laser | system | common | Extracts resources | Start |
+| Shield Emitter | system | common | Regenerating damage absorption, whole ship | Story reward, Gallows, drops |
+| Point Defense | system | uncommon | Shoots down missiles in 240m (85% a shot) | Haven, outposts (III+), drops (IV+) |
+| Weapons | weapon | all | See below | |
+
+**Weapons.** Five kinds, each with a common-to-exotic ladder. Damage per second assumes every round lands.
+
+| Weapon | Rarity | Kind | Damage | Range | Power | Notes |
+|---|---|---|---|---|---|---|
+| Blaster | common | bolt | 8 every 0.28 s (29/s) | 650 | 3 | Unlocked by story |
+| Mass Cannon | common | bolt | 30 every 1.1 s (27/s) | 860 | 5 | Accurate, heavy hit |
+| Flak Gun | common | flak | 7 pellets × 5 every 0.95 s (37/s) | 480 | 4 | A shotgun cone; fly in close. Pellets knock missiles down |
+| Beam Laser | uncommon | beam | 30 over a 0.45 s pulse, every 1.05 s (29/s) | 560 | 5 | Sweeps after the aim (3 rad/s): easy to keep on target |
+| Missile Rack | uncommon | missile | 2 × 26 every 3 s (17/s) | 1000 | 4 | Homing; splash spreads each hit over neighbouring modules |
+| Railgun | uncommon | rail | 48 every 2.6 s (18/s) | 1150 | 7 | 2,600 m/s slug pierces 2 modules (−30% each); recoil |
+| Storm Repeater | rare | bolt | 7 every 0.1 s (70/s) | 620 | 8 | A hose; wide scatter |
+| Lance | rare | beam | 38 over 0.55 s, every 1.4 s (27/s) | 720 | 9 | A long, heavy beam |
+| Swarm Rack | rare | missile | 5 × 13 every 3.6 s (18/s) | 950 | 6 | Agile missiles, a fan of five |
+| Gauss Driver | rare | rail | 70 every 2.4 s (29/s) | 1350 | 10 | Pierces 4 modules |
+| Cartographer Prism | exotic | beam | 34 over 0.5 s, every 1.1 s (31/s) | 640 | 8 | Jumps to 2 more hostiles within 260m at half strength |
+
+Rare weapons cost Void Glass to build. Commons sell at the Drift's stations (flak at Gallows Rock); uncommons at
+Haven (point defense, the laser), Gallows Rock (missiles) and outposts from tier II-III, and Reavers and the Rust
+drop them from tier II-IV. Rares come only from the Deep: tier IV+ outposts now and then sell one (950-1,350 cr),
+derelicts carry them from tier IV, sentinels drop the lance from tier V and the gauss driver at VI, Brood Hulks
+carry a swarm rack or repeater a third of the time, and Warlords and Colossi carry one 85% of the time. The prism
+is only found on Arbiters (half their blueprints). Blueprint pickups and names are tinted by rarity (common grey,
+uncommon green, rare blue, exotic gold).
+
+Measured head to head (`sim.trial`: the end-of-Act-I frame with three of one weapon, against a Brute and against
+two Raiders and a Scout), every rare beats every common, the uncommons sit with the cannon, and the prism is best
+against groups. Flak needs to be flown in close.
+
+**Refits.** Docked, the shipyard's Refit tab upgrades a fitted module to Mk II and Mk III for crystal and Void Glass
+(the price scales with the module's value: a blaster's Mk II is 5 crystal and 1 Void Glass, a gauss driver's Mk III
+53 crystal and 11 Void Glass). Each level adds hit points (×1.35, ×1.75) and improves what the module does
+(damage ×1.25/×1.55; thrust, power and cargo ×1.2-1.5; shields ×1.3/×1.65; point defense fires faster) at the same
+power draw. Refits show as chevrons on the module and count in its rebuild and refund price.
+
+**Paint and name.** The Paint tab renames the ship (the name shows in the shipyard and at stations) and picks a
+hull paint (8), trim lights and engine flame (6) and a stripe pattern (4). Free, docked or out in space.
 
 Rules: modules must touch the frame (edge-adjacent); the ship must stay connected; total power use cannot exceed generation;
 the build grid is 11×11 around the core; you can't build with armed hostiles within 1,100m (ones whose guns have
@@ -87,6 +124,7 @@ of yours to aim at and switch every few seconds, so damage spreads over the ship
 | **Ashen Reavers** | Hostile (-60) | Enemies of the Guild and the Rust. Home: Gallows Rock |
 | **The Rust** | Always hostile | Enemy of everything. Spreads from the Hollow |
 | **Wayfarers** | Neutral (0) | Enemies of the Reavers and the Rust. Drifters who keep small outposts out in the Deep |
+| **Cartographer Sentinels** | Always hostile | Enemy of everything. Machines left to guard the beacons, met from tier IV |
 
 - Killing a faction's ship: that faction −6 (Guild −15); its enemies +2.
 - Shooting a non-hostile faction: −1 per hit, and they shoot back.
@@ -122,12 +160,31 @@ chunks around the player (`game/explore.ts`). Pillars: adventure, the unknown, d
   | Tier | Reavers | Rust (once awake) | End of Act I ship wins (Reavers / Rust) |
   |---|---|---|---|
   | I | 1-2, scouts and a raider | a husk | 100% / 100% |
-  | II | 1-3 | 1-2 husks | 100% / 100% |
-  | III | 1-3, brutes join | 1-3, hulks join | 93% / 82% |
-  | IV | 2-3 | 2-3 | 93% / 68% |
-  | V | 2-4, raiders and brutes | 2-4 | 57% / 45% |
-  | VI | 3-4, mostly brutes | 3-4, mostly hulks | 23% / 13% (a late 23-module ship: 95% / 78%) |
+  | II | 1-3, lancers join | 1-2 husks | 100% / 100% |
+  | III | 1-3, stingers and brutes join | 1-3, spitters and hulks join | 91% / 84% |
+  | IV | 2-3, marauders join | 2-3 | 76% / 71% |
+  | V | 2-4; 12% are a Warlord and one escort | 2-4, Brood Hulks join; 12% a Brood Hulk and one escort | 57% / 49% |
+  | VI | 3-4, mostly brutes; 25% a Warlord | 3-4, mostly hulks; 25% a Colossus and one escort | 23% / 9% |
 
+  The Reaver designs: **Scout** (one blaster), **Raider** (two), **Lancer** (two beam lasers, fast),
+  **Stinger** (a missile boat that hangs back at long range and gives ground when chased, but never faster than its
+  pursuer), **Brute** (cannon, blasters, shield), **Marauder** (a flak brawler with a shield: it comes straight in)
+  and the **Warlord** flagship (railgun, lasers, missiles, two point-defense turrets, two shields). The Rust's: **Husk**,
+  **Spitter** (a husk grown round a flak gun), **Hollow Hulk**, **Brood Hulk** (hangs back and lets out up to two
+  **Mites** at a time from its holds) and the **Colossus** flagship (cannon, flak, lasers, and it broods too).
+  Long-range ships (stingers, brood hulks, keepers) hold still to fire, so they can be hit, and go in last in a
+  staged pack. NPC missiles turn at 60% of the launcher's rate (`npcMissileTurn`), so a ship that keeps moving makes
+  some overshoot; point defense and flak shoot them down.
+
+  Later ships, by sim (`late`: four blasters, two cannons, two shields; `lateRare`: a lance, a gauss driver, a swarm
+  rack and point defense in place of some of that): at tier VI they win 93% / 99% against Reavers and 66% / 89%
+  against the Rust; against a flagship and its escort about 45% / 65-93%. An end-of-Act-I ship can't beat a flagship.
+- **Cartographer sentinels**: from tier IV, a few roaming groups are sentinels (6% of groups at IV, 12% at V, 18% at
+  VI), and every undiscovered beacon at tier IV+ is guarded by a group a tier stronger: **Wisps** (fast pickets with
+  a beam laser), **Keepers** (a lance, shields and point defense, at long range) and, at tier V-VI beacons, now and
+  then an **Arbiter** (two prisms and a gauss driver) with one escort. Sentinels never leave their post by more than
+  2,200m. Beacon guards: the end-of-Act-I ship wins 87% at tier IV and about 25% further out; `late` / `lateRare`
+  win 85% / 88% at tier VI. They drop crystal, Void Glass and the Deep's best blueprints.
   The Rust stays in the Hollow until The Quiet Wreck wakes it; before that Reavers roam its country instead.
 - **Sites**: at most one per chunk (42%). The scanner (6,000m) shows a site as an unknown signal (`?` on the radar,
   the map and the screen edge) until you fly close enough to discover it:
@@ -183,7 +240,11 @@ recordings; there are no synth beeps.
   are also bit-crushed. Weapons and explosions never are, and never use pitched laser sweeps, because both sound
   like an old arcade game. Those are layered like film sound instead: a recorded gunshot crack, a drum-and-punch
   boom, a broadband blast that darkens as it fades, a rolling roar and a tail of falling debris. A wreck cut apart
-  groans, crunches and clatters. No bells, chimes or coin jingles.
+  groans, crunches and clatters. No bells, chimes or coin jingles. Each weapon kind has its own voice: a beam is an
+  arc of crackling interference over a low power hum, a missile a clamp release, an ignition pop and a jet's roar
+  tearing away, flak a blast and a spray of shrapnel, a rail an electromagnetic crack on a deep boom with the rails
+  ringing; point defense is a quick rattle over a motor's whirr, and a refit a hydraulic press, clamps, a weld and a
+  locking clunk. Weapons of a kind share a sound, pitched by their size.
 - **World sounds** (other ships' fire, explosions, hits) are panned by screen position and fade out off screen.
 - **Loops:** the engine hum follows thrust, and the mining laser crackles while it cuts rock.
 - **Low-hull alarm:** sounds while under fire at below a quarter hull.
@@ -249,7 +310,9 @@ The quest system already supports `arc: 'side'`. Ideas:
 - [ ] Deep-space quests: Wayfarer jobs, log-chain rewards (a Cartographer vault?), named Rust hives at tier V+
 - [ ] Side-quest batch #1 and station bounty boards
 - [ ] Wingmen: hire allied ships at Haven once Allied
-- [ ] More weapons: missiles, flak, tractor beam; module rotation for directional weapons
+- [x] More weapons (flak, beam lasers, missiles, railguns, point defense; rare and exotic tiers), rarity, refits
+  (Mk II/III), paint and ship name; new Reaver and Rust designs for the Deep, flagships, Cartographer sentinels
+- [ ] Tractor beam; module rotation for directional weapons; weapon mods and fire groups
 
 **Later**
 - [ ] Act II content (the Deep now gives it room: Meridian's people can come from out there)

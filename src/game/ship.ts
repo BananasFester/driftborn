@@ -1,14 +1,23 @@
 import { Vec, vec, add, rotate, sub, fromAngle, len, clamp, wrapAngle } from '../core/vec';
 import { CELL, GRID_LIMIT, MAX_SPEED, SPACE_DRAG } from './constants';
-import { MODULES } from './modules';
+import { defOf, weaponDps, type Mk } from './modules';
 import type { FactionId, ModuleType } from './types';
 import type { AIState } from './ai';
+import type { TemplateId } from './templates';
 
 export interface ModuleCell {
   x: number;
   y: number;
   type: ModuleType;
+  /** Refit level (Mk II, Mk III); absent means Mk I. */
+  mk?: Mk;
 }
+
+/** A plain copy of a cell (no hit points or cooldown), keeping its refit level. */
+export const copyCell = ({ x, y, type, mk }: ModuleCell): ModuleCell => (mk && mk > 1 ? { x, y, type, mk } : { x, y, type });
+
+/** A module's full hit points, at its refit level. */
+export const maxHp = (c: ModuleCell): number => defOf(c).hp;
 
 export interface PlacedModule extends ModuleCell {
   /** Hit points left. At 0 the module is destroyed and breaks off. */
@@ -16,6 +25,11 @@ export interface PlacedModule extends ModuleCell {
   cooldown: number;
   /** Render-only: current turret heading in ship-local radians. */
   turret?: number;
+  /**
+   * A beam weapon mid-pulse: seconds left, the beam's heading (world radians), and the damage burnt in since the
+   * last tick (see updateBeams).
+   */
+  pulse?: { left: number; angle: number; acc: number; tick: number };
 }
 
 export interface ShipStats {
@@ -41,7 +55,7 @@ export function computeStats(cells: ModuleCell[]): ShipStats {
   let mass = 0, thrust = 0, turn = 0, cargo = 0, maxShield = 0, shieldRegen = 0, maxHull = 0;
   let powerGen = 0, powerUse = 0, radius = 0, dps = 0, miningRate = 0, miningRange = 0, weaponRange = 0;
   for (const c of cells) {
-    const d = MODULES[c.type];
+    const d = defOf(c);
     mass += d.mass;
     thrust += d.thrust ?? 0;
     turn += d.turn ?? 0;
@@ -53,7 +67,7 @@ export function computeStats(cells: ModuleCell[]): ShipStats {
     else powerUse += d.power;
     radius = Math.max(radius, Math.hypot(c.x, c.y) * CELL + CELL * 0.75);
     if (d.weapon) {
-      dps += d.weapon.damage / d.weapon.cooldown;
+      dps += weaponDps(d.weapon);
       weaponRange = Math.max(weaponRange, d.weapon.range);
     }
     if (d.mining) {
@@ -168,19 +182,27 @@ export class Ship {
   /** Where the turrets point (world space) and when that was last set. Render-only. */
   aim: Vec | null = null;
   aimAt = -99;
+  /** Where its beams sweep to: the target itself, without the lead its guns need (set each time it fires). */
+  beamAim: Vec | null = null;
   /** Set by quests so a ship is never despawned or counted against population caps. */
   questTag: string | null = null;
   /** A raider the player disarmed: it's running for home and already counts as beaten (see Game.modulesLost). */
   routed = false;
   /** Spawned out in the Deep (by the spawner or a site): culled once far from the player. */
   roamer = false;
+  /** A flagship (see TemplateDef.elite): it carries a rare blueprint. */
+  elite = false;
+  /** Launched by a brood ship: it carries nothing worth salvaging. */
+  drone = false;
+  /** The design it was built from, for NPCs (see templates.ts). */
+  template: TemplateId | null = null;
 
   constructor(name: string, faction: FactionId, pos: Vec, cells: ModuleCell[]) {
     this.name = name;
     this.faction = faction;
     this.pos = { ...pos };
-    this.design = cells.map(({ x, y, type }) => ({ x, y, type }));
-    this.modules = this.design.map((c) => ({ ...c, hp: MODULES[c.type].hp, cooldown: Math.random() * 0.5 }));
+    this.design = cells.map(copyCell);
+    this.modules = this.design.map((c) => ({ ...c, hp: maxHp(c), cooldown: Math.random() * 0.5 }));
     this.stats = this.computeStats();
     this.shield = this.stats.maxShield;
   }
@@ -192,7 +214,7 @@ export class Ship {
 
   /** The attached modules' cells. */
   get cells(): ModuleCell[] {
-    return this.modules.map(({ x, y, type }) => ({ x, y, type }));
+    return this.modules.map(copyCell);
   }
 
   /** Designed modules that have been shot off. */
@@ -202,7 +224,7 @@ export class Ship {
 
   /** True if any attached module is below full health. */
   get damaged(): boolean {
-    return this.modules.some((m) => m.hp < MODULES[m.type].hp);
+    return this.modules.some((m) => m.hp < maxHp(m));
   }
 
   moduleAt(x: number, y: number): PlacedModule | undefined {
@@ -220,7 +242,7 @@ export class Ship {
 
   private computeStats(): ShipStats {
     const s = computeStats(this.modules);
-    s.maxHull = this.design.reduce((n, c) => n + MODULES[c.type].hp, 0);
+    s.maxHull = this.design.reduce((n, c) => n + maxHp(c), 0);
     return s;
   }
 
@@ -235,10 +257,10 @@ export class Ship {
    */
   setModules(cells: ModuleCell[]): void {
     const old = new Map(this.modules.map((m) => [cellKey(m.x, m.y), m]));
-    this.design = cells.map(({ x, y, type }) => ({ x, y, type }));
+    this.design = cells.map(copyCell);
     this.modules = this.design.map((c) => {
       const prev = old.get(cellKey(c.x, c.y));
-      return prev && prev.type === c.type ? prev : { ...c, hp: MODULES[c.type].hp, cooldown: 0 };
+      return prev && prev.type === c.type && (prev.mk ?? 1) === (c.mk ?? 1) ? prev : { ...c, hp: maxHp(c), cooldown: 0 };
     });
     this.refresh();
   }
@@ -253,15 +275,31 @@ export class Ship {
     const linked = reachable(kept);
     this.modules = kept
       .filter((c) => linked.has(cellKey(c.x, c.y)))
-      .map((c) => ({ ...c, hp: clamp(hp.get(cellKey(c.x, c.y))!, 1, MODULES[c.type].hp), cooldown: 0 }));
+      .map((c) => ({ ...c, hp: clamp(hp.get(cellKey(c.x, c.y))!, 1, maxHp(c)), cooldown: 0 }));
     if (!this.moduleAt(0, 0)) this.restore();
     this.refresh();
   }
 
   /** Fit a module: added to the design and attached at full health (a shot-off one is rebuilt in place). */
   fit(cell: ModuleCell): void {
-    if (!this.designAt(cell.x, cell.y)) this.design.push({ x: cell.x, y: cell.y, type: cell.type });
-    if (!this.moduleAt(cell.x, cell.y)) this.modules.push({ ...cell, hp: MODULES[cell.type].hp, cooldown: 0 });
+    if (!this.designAt(cell.x, cell.y)) this.design.push(copyCell(cell));
+    const c = this.designAt(cell.x, cell.y)!;
+    if (!this.moduleAt(cell.x, cell.y)) this.modules.push({ ...c, hp: maxHp(c), cooldown: 0 });
+    this.refresh();
+  }
+
+  /** Refit a module to a new level, design and attached module alike: it comes out of the yard at full health. */
+  refit(x: number, y: number, mk: Mk): void {
+    const c = this.designAt(x, y);
+    if (!c) return;
+    if (mk > 1) c.mk = mk;
+    else delete c.mk;
+    const m = this.moduleAt(x, y);
+    if (m) {
+      if (mk > 1) m.mk = mk;
+      else delete m.mk;
+      m.hp = maxHp(m);
+    }
     this.refresh();
   }
 
@@ -275,13 +313,13 @@ export class Ship {
   /** Every designed module attached and at full health. */
   restore(): void {
     const cd = new Map(this.modules.map((m) => [cellKey(m.x, m.y), m.cooldown]));
-    this.modules = this.design.map((c) => ({ ...c, hp: MODULES[c.type].hp, cooldown: cd.get(cellKey(c.x, c.y)) ?? 0 }));
+    this.modules = this.design.map((c) => ({ ...c, hp: maxHp(c), cooldown: cd.get(cellKey(c.x, c.y)) ?? 0 }));
     this.refresh();
   }
 
   /** Scale every attached module's hit points to a share of its maximum. */
   setHealth(frac: number): void {
-    for (const m of this.modules) m.hp = Math.max(1, MODULES[m.type].hp * frac);
+    for (const m of this.modules) m.hp = Math.max(1, maxHp(m) * frac);
   }
 
   /**
@@ -289,11 +327,11 @@ export class Ship {
    * Returns the hit points used.
    */
   heal(amount: number): number {
-    const hurt = this.modules.filter((m) => m.hp < MODULES[m.type].hp);
-    const total = hurt.reduce((n, m) => n + MODULES[m.type].hp, 0);
+    const hurt = this.modules.filter((m) => m.hp < maxHp(m));
+    const total = hurt.reduce((n, m) => n + maxHp(m), 0);
     let used = 0;
     for (const m of hurt) {
-      const max = MODULES[m.type].hp;
+      const max = maxHp(m);
       const add = Math.min(max - m.hp, (amount * max) / total);
       m.hp += add;
       used += add;
@@ -303,7 +341,7 @@ export class Ship {
 
   /** Hit points missing from the attached modules. */
   get wear(): number {
-    return this.modules.reduce((n, m) => n + MODULES[m.type].hp - m.hp, 0);
+    return this.modules.reduce((n, m) => n + maxHp(m) - m.hp, 0);
   }
 
   /**
@@ -311,7 +349,7 @@ export class Ship {
    * point), then missing ones rebuilt at `price` each, nearest the core first, while the money lasts. Returns
    * the credits spent.
    */
-  repairWith(credits: number, perHp: number, price: (type: ModuleType) => number): number {
+  repairWith(credits: number, perHp: number, price: (cell: ModuleCell) => number): number {
     let spent = 0;
     // Patch everything, or share out what there is.
     if (this.wear > 0) spent += this.heal(credits / perHp) * perHp;
@@ -319,9 +357,9 @@ export class Ship {
       const next = this.missing
         .filter((c) => DIRS.some(([dx, dy]) => this.moduleAt(c.x + dx, c.y + dy)))
         .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
-      if (!next || spent + price(next.type) > credits + 1e-6) break;
-      this.modules.push({ ...next, hp: MODULES[next.type].hp, cooldown: 0 });
-      spent += price(next.type);
+      if (!next || spent + price(next) > credits + 1e-6) break;
+      this.modules.push({ ...next, hp: maxHp(next), cooldown: 0 });
+      spent += price(next);
     }
     this.refresh();
     return spent;
@@ -331,13 +369,14 @@ export class Ship {
     return add(this.pos, rotate({ x: m.x * CELL, y: m.y * CELL }, this.angle));
   }
 
-  /** The module under a world point, if any. */
-  moduleUnder(p: Vec, pad = 0): PlacedModule | null {
+  /** The module under a world point, if any (passing over those in `skip`). */
+  moduleUnder(p: Vec, pad = 0, skip?: Set<PlacedModule>): PlacedModule | null {
     const local = rotate(sub(p, this.pos), -this.angle);
     const h = CELL / 2 + pad;
     let best: PlacedModule | null = null;
     let bd = Infinity;
     for (const m of this.modules) {
+      if (skip?.has(m)) continue;
       const dx = Math.abs(local.x - m.x * CELL);
       const dy = Math.abs(local.y - m.y * CELL);
       if (dx > h || dy > h) continue;
@@ -353,12 +392,12 @@ export class Ship {
    * The first module a round travelling from `a` to `b` this frame runs into, and where, if any. Fast rounds
    * cross a whole cell in a frame, so the path is walked in short steps rather than tested only where it ends.
    */
-  moduleHit(a: Vec, b: Vec, pad = 0): { module: PlacedModule; at: Vec } | null {
+  moduleHit(a: Vec, b: Vec, pad = 0, skip?: Set<PlacedModule>): { module: PlacedModule; at: Vec } | null {
     const steps = Math.max(1, Math.ceil(len(sub(b, a)) / 4));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-      const m = this.moduleUnder(at, pad);
+      const m = this.moduleUnder(at, pad, skip);
       if (m) return { module: m, at };
     }
     return null;

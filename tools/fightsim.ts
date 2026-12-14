@@ -8,11 +8,15 @@
  *   sim.batch({ build: sim.BUILDS.m7Reactor, foes: 'pairs', style: 'circle' }, 60)  // random Clipping Wings packs
  *   sim.batch({ build: sim.BUILDS.m7, foes: 'pairs', packs: 2 }, 30)  // two packs meeting the player at once
  *   sim.batch({ build: sim.BUILDS.act1, foes: 'deep', tier: 3, rust: 0.5 }, 40)  // a roaming group out in the Deep
+ *   sim.batch({ build: sim.BUILDS.lateRare, foes: 'sentinels', tier: 6 }, 40)    // Cartographer sentinels at a beacon
+ *   sim.batch({ build: sim.trial('lance'), foes: ['reaver_lancer', 'reaver_stinger'] }, 40)  // one weapon type, tested
  *   sim.damageTaken(['reaver_raider'], 'circle')                         // dps a foe lands on a pilot who never shoots
  *   sim.voyage({ build: sim.BUILDS.act1, seconds: 600 })                 // a long run out into the Deep (see voyage)
  *
  * Pilots: `style` is how they fly (still; circle at mid range; kite, circling near the edge of blaster range;
- * charge), `skill` how well they aim (good leads fully with little scatter, poor shoots at where the target is now). Each fight starts a new game, fits the
+ * charge), `skill` how well they aim (good leads fully with little scatter, poor shoots at where the target is now).
+ * They hold the trigger whenever a foe is within the build's weapon range and lead by its guns' shot speed; beams and
+ * missiles get the target itself, as aim assist gives them on touch. Each fight starts a new game, fits the
  * build, spawns the foes 800-950 units out with the player as their target, and runs until one side is dead.
  * Afterwards the game goes back to the title screen, so start or continue from there to play again.
  * A foe counts as beaten once destroyed, disarmed (raiders leave when their guns are shot off; quest targets
@@ -23,7 +27,9 @@ import { BALANCE } from '../src/game/balance';
 import type { Game } from '../src/game/game';
 import type { ModuleCell, Ship } from '../src/game/ship';
 import { staggerWingmen } from '../src/game/ai';
-import { deepGroup, reaverPack, spawnGroup, type DeepGroup, type PackStage } from '../src/game/spawner';
+import { deepGroup, reaverPack, sentinelGroup, spawnGroup, type DeepGroup, type PackStage } from '../src/game/spawner';
+import { defOf, isWeapon } from '../src/game/modules';
+import type { FactionId, ModuleType } from '../src/game/types';
 import type { TemplateId } from '../src/game/templates';
 import { SCAN_RANGE } from '../src/game/explore';
 import { tierAt } from '../src/game/universe';
@@ -36,12 +42,15 @@ export interface FightOptions {
   build: ModuleCell[];
   /**
    * 'scouts' runs the Uninvited Guests quest setup; a pack stage draws a random pack the way the spawner does at
-   * that point in the story; otherwise the templates to spawn as Reavers.
+   * that point in the story; 'deep' a roaming group, 'sentinels' a beacon's guard; otherwise the templates to spawn
+   * (as Reavers unless `faction` says otherwise).
    */
-  foes: 'scouts' | PackStage | 'deep' | TemplateId[];
-  /** For foes 'deep': the danger tier, and the chance a group is Rust (the biome's `rust`; default 0). */
+  foes: 'scouts' | PackStage | 'deep' | 'sentinels' | TemplateId[];
+  /** For foes 'deep' and 'sentinels': the danger tier, and the chance a group is Rust (the biome's `rust`; default 0). */
   tier?: number;
   rust?: number;
+  /** Who a template list flies for. Default reavers. */
+  faction?: FactionId;
   /** How many packs arrive at once, each staggered on its own as the spawner's are (packs that meet). Default 1. */
   packs?: number;
   /** Reaver wingmen wait their turn, as the spawner's packs do. Default true. */
@@ -82,7 +91,26 @@ export const BUILDS = {
     c(-2, 0, 'reactor'), c(-3, 0, 'reactor'), c(-3, 1, 'reactor'), c(0, -2, 'shield'), c(0, 2, 'shield'),
     c(-1, -2, 'armor'), c(1, -2, 'armor'), c(2, -2, 'armor'), c(-1, 2, 'armor'), c(1, 2, 'armor'), c(2, 2, 'armor'),
   ],
+  /** The late frame refitted with Deep finds: a lance, a gauss rifle, a swarm rack and point defense (51 of 54 power). */
+  lateRare: [
+    ...START, c(-1, -1, 'thruster'), c(-1, 1, 'thruster'), c(-2, -1, 'thruster'), c(-2, 1, 'thruster'),
+    c(1, -1, 'lance'), c(1, 1, 'blaster'), c(2, -1, 'blaster'), c(2, 1, 'swarm'), c(2, 0, 'gauss'), c(3, 0, 'armor'),
+    c(-2, 0, 'reactor'), c(-3, 0, 'reactor'), c(-3, 1, 'reactor'), c(0, -2, 'shield'), c(0, 2, 'pointdef'),
+    c(-1, -2, 'armor'), c(1, -2, 'armor'), c(2, -2, 'armor'), c(-1, 2, 'armor'), c(1, 2, 'armor'), c(2, 2, 'armor'),
+  ],
 };
+
+/**
+ * The end-of-Act-I frame with its three weapon mounts all given to one weapon type and power to spare, for comparing
+ * weapons head to head (blasters give the baseline).
+ */
+export function trial(weapon: ModuleType, count = 3): ModuleCell[] {
+  const mounts = [c(1, -1, weapon), c(1, 1, weapon), c(2, 0, weapon)].slice(0, count);
+  return [
+    ...START, c(-1, -1, 'thruster'), c(-1, 1, 'thruster'), ...mounts,
+    c(-2, 0, 'reactor'), c(-2, -1, 'reactor'), c(0, -2, 'shield'), c(0, 2, 'armor'), c(2, -1, 'armor'), c(2, 1, 'armor'),
+  ];
+}
 
 /** The balance before the first-fights pass (full NPC gunnery, perfect lead, no field repair), for comparison. */
 export const OLD_BALANCE: Partial<Knobs> = { npcFireRate: 1, npcScatter: 1, npcLeadMin: 1, npcLeadMax: 1, repairRate: 0 };
@@ -92,7 +120,7 @@ const game = (window as unknown as { game: Game }).game;
 // Private members the simulator needs.
 const raw = game as unknown as {
   update(dt: number): void;
-  fire(at: { x: number; y: number }): void;
+  fire(at: { x: number; y: number }, direct?: { x: number; y: number }): void;
   controlPlayer(dt: number): void;
 };
 
@@ -150,15 +178,22 @@ function makePilot(style: Style, skill: Skill | null): (dt: number) => void {
       steer(p, toT, d > 250 ? 1 : 0.2);
     }
     if (!skill) return;
-    const t = (d / 900) * leads[skill];
+    // Lead by the guns' shot speed; beams and missiles are pointed at the target itself.
+    const guns = p.modules.map((m) => defOf(m).weapon).filter((w) => !!w && w.kind !== 'beam' && w.kind !== 'missile');
+    const speed = guns.length ? guns.reduce((a, w) => a + w!.speed, 0) / guns.length : 900;
+    const t = (d / speed) * leads[skill];
     const ax = best.pos.x + (best.vel.x - p.vel.x * 0.5) * t;
     const ay = best.pos.y + (best.vel.y - p.vel.y * 0.5) * t;
-    const a = Math.atan2(ay - p.pos.y, ax - p.pos.x) + gauss() * noise[skill];
+    const jitter = gauss() * noise[skill];
+    const a = Math.atan2(ay - p.pos.y, ax - p.pos.x) + jitter;
     const r = Math.hypot(ax - p.pos.x, ay - p.pos.y);
     const aim = { x: p.pos.x + Math.cos(a) * r, y: p.pos.y + Math.sin(a) * r };
+    const b = toT + jitter;
+    const direct = { x: p.pos.x + Math.cos(b) * d, y: p.pos.y + Math.sin(b) * d };
     p.aim = aim;
     p.aimAt = game.time;
-    if (d < 680) raw.fire(aim);
+    const reach = p.modules.some((m) => isWeapon(m.type)) ? p.stats.weaponRange : 560;
+    if (d < reach) raw.fire(aim, direct);
   };
 }
 
@@ -178,10 +213,16 @@ function stage(opts: FightOptions): Ship[] {
   } else {
     game.flags.reaverPressure = true;
     for (let i = 0; i < (opts.packs ?? 1); i++) {
+      const faction = opts.faction ?? 'reavers';
+      const roles = { reavers: 'raider', rust: 'husk', cartographers: 'sentinel' } as const;
       const group: DeepGroup =
         opts.foes === 'deep'
           ? deepGroup(opts.tier ?? 1, opts.rust ?? 0)
-          : { faction: 'reavers', role: 'raider', templates: typeof opts.foes === 'string' ? reaverPack(opts.foes, false) : opts.foes };
+          : opts.foes === 'sentinels'
+            ? sentinelGroup(opts.tier ?? 4, true)
+            : typeof opts.foes === 'string'
+              ? { faction: 'reavers', role: 'raider', templates: reaverPack(opts.foes, false) }
+              : { faction, role: roles[faction as keyof typeof roles] ?? 'raider', templates: opts.foes };
       const ships = spawnGroup(game, group.templates, group.faction, game.player.pos, 800, 950, group.role);
       for (const s of ships) {
         s.ai!.target = game.player;
@@ -231,12 +272,14 @@ function runFight(opts: FightOptions): FightResult {
   const t0 = game.time;
   const limit = opts.timeout ?? 240;
   let lowest = p.hull;
-  while (game.time - t0 < limit && !p.dead && !foes.every(beaten)) {
+  // Mites a brood ship launches during the fight have to be beaten too.
+  const over = () => foes.every(beaten) && game.ships.every((s) => !s.drone || beaten(s));
+  while (game.time - t0 < limit && !p.dead && !over()) {
     raw.update(1 / 60);
     lowest = Math.min(lowest, p.hull);
   }
   const max = p.stats.maxHull;
-  const win = !p.dead && foes.every(beaten);
+  const win = !p.dead && over();
   return { win, hull: p.dead ? 0 : p.hull / max, lowest: lowest / max, time: game.time - t0, timedOut: game.time - t0 >= limit };
 }
 
@@ -264,9 +307,9 @@ export function batch(opts: FightOptions, n = 30) {
 }
 
 /** Damage per second the foes land on an unkillable pilot who flies `style` and never shoots back. */
-export function damageTaken(foes: TemplateId[], style: Style, seconds = 60, balance?: Partial<Knobs>): number {
+export function damageTaken(foes: TemplateId[], style: Style, seconds = 60, balance?: Partial<Knobs>, faction?: FactionId): number {
   return withBalance(balance, () => {
-    stage({ build: BUILDS.m7, foes });
+    stage({ build: BUILDS.m7, foes, faction });
     // Count what lands on the player instead of applying it.
     let taken = 0;
     const damageShip = game.damageShip;

@@ -21,6 +21,11 @@ export const BALANCE = {
   npcLeadMax: 1.0,
   /** NPCs aim at a random module of their target (re-picked every few seconds) rather than at its core. */
   npcAimModules: true,
+  /** NPC beam lasers open up to this far off target (radians), and sweep after it at this share of the player's rate. */
+  npcBeamError: 0.25,
+  npcBeamTrack: 0.5,
+  /** NPC missiles turn at this share of the launcher's rate, so a ship that keeps moving can make them overshoot. */
+  npcMissileTurn: 0.6,
   /** Most seconds a Reaver wingman waits after its pack engages, per place in the queue. */
   wingmanWait: 15,
   /** Seconds without taking damage before field repair starts. */

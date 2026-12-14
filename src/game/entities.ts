@@ -1,7 +1,7 @@
 import { Vec, vec } from '../core/vec';
 import type { Rng } from '../core/rng';
 import type { CargoResource, FactionId, ModuleType, Resource } from './types';
-import type { Ship } from './ship';
+import type { PlacedModule, Ship } from './ship';
 import type { WeaponDef } from './modules';
 
 export type RockKind = 'asteroid' | 'crystal' | 'wreck';
@@ -110,7 +110,11 @@ export class Rock {
   }
 }
 
+/** bolt: an ordinary round; pellet: flak shrapnel; rail: a piercing slug; missile: a homing missile. */
+export type ProjectileKind = 'bolt' | 'pellet' | 'rail' | 'missile';
+
 export interface Projectile {
+  kind: ProjectileKind;
   pos: Vec;
   vel: Vec;
   life: number;
@@ -120,6 +124,36 @@ export interface Projectile {
   color: string;
   size: number;
   dead: boolean;
+  /** Rail: modules it can still punch through, and the ones already hit (not hit twice). */
+  pierce?: number;
+  struck?: Set<PlacedModule>;
+  /** Missile: what it's homing on, how hard it turns and accelerates, its top speed and splash radius. */
+  target?: Ship | null;
+  turn?: number;
+  accel?: number;
+  top?: number;
+  splash?: number;
+  /** Missile: seconds until the next puff of exhaust smoke. */
+  puff?: number;
+  /** Pitch of the weapon's sound (for the impact). */
+  pitch?: number;
+}
+
+/**
+ * A weapon beam this frame: a laser pulse (with any jumps a prism's makes), or a point-defense burst. Drawn by
+ * the renderer, rebuilt every frame by combat.ts.
+ */
+export interface BeamFx {
+  from: Vec;
+  to: Vec;
+  color: string;
+  width: number;
+  /** It's burning into something (a glowing spot at `to`). */
+  hit: boolean;
+  /** 0-1: fades in and out over a pulse. */
+  alpha: number;
+  /** Seconds left, for a flash that outlives the frame (point-defense tracers, a prism's jumps). */
+  life?: number;
 }
 
 export type PickupKind = Resource | 'blueprint';

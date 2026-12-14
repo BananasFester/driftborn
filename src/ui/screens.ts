@@ -1,7 +1,8 @@
 import { audio, VolumeKind } from '../audio/audio';
 import { FACTIONS, STANDING_COLOR } from '../game/factions';
 import type { Game } from '../game/game';
-import { MODULES } from '../game/modules';
+import { MODULES, RARITY, fittedValue } from '../game/modules';
+import type { ModuleCell } from '../game/ship';
 import type { Station } from '../game/entities';
 import { CARGO_RESOURCES, FactionId, ModuleType, RESOURCE_INFO, Resource } from '../game/types';
 import { controlsHtml, hints, isIPhone, isStandalone } from './controls';
@@ -152,7 +153,7 @@ export function journalHtml(game: Game): string {
         </div>
         <div>
           <h2>Standings</h2>
-          ${(['guild', 'reavers', 'wayfarers', 'rust'] as FactionId[]).map((f) => standingRow(game, f)).join('')}
+          ${(['guild', 'reavers', 'wayfarers', 'rust', ...(game.flags.metSentinels ? ['cartographers'] : [])] as FactionId[]).map((f) => standingRow(game, f)).join('')}
           <h2>Blueprints</h2>
           <p class="small">${esc(blueprints)}</p>
           <h2>The Deep</h2>
@@ -190,15 +191,15 @@ function lostText(game: Game): string {
 /** Station repairs: patching costs this many credits a hit point. */
 export const REPAIR_PER_HP = 0.5;
 
-/** A station rebuilds a shot-off module for what its materials would fetch at market. */
-export function rebuildPrice(type: ModuleType): number {
-  return Object.entries(MODULES[type].cost).reduce((n, [r, k]) => n + RESOURCE_INFO[r as Resource].price * (k ?? 0), 0);
+/** A station rebuilds a shot-off module for what its materials (and any refits) would fetch at market. */
+export function rebuildPrice(cell: ModuleCell): number {
+  return fittedValue(cell);
 }
 
 /** Credits to patch every damaged module and rebuild every missing one. */
 export function repairCost(game: Game): number {
   const p = game.player;
-  return Math.ceil(p.wear * REPAIR_PER_HP + p.missing.reduce((n, c) => n + rebuildPrice(c.type), 0));
+  return Math.ceil(p.wear * REPAIR_PER_HP + p.missing.reduce((n, c) => n + rebuildPrice(c), 0));
 }
 
 export function stationHtml(game: Game, st: Station): string {
@@ -219,8 +220,10 @@ export function stationHtml(game: Game, st: Station): string {
     .map((o) => {
       const owned = game.unlocked.has(o.type);
       const price = buyPrice(game, st, o.price);
+      const d = MODULES[o.type];
+      const tint = d.rarity === 'common' ? '' : ` style="color:${RARITY[d.rarity].color}" title="${RARITY[d.rarity].label}"`;
       return `<div class="trade-row bp">
-        <span>${esc(MODULES[o.type].name)}</span><span class="dim small">${esc(hints(MODULES[o.type].desc))}</span>
+        <span${tint}>${esc(d.name)}</span><span class="dim small">${esc(hints(d.desc))}</span>
         ${owned ? '<span class="pos">Owned</span>' : `<button class="btn small" data-action="buy" data-arg="${o.type}" ${game.cargo.credits >= price ? '' : 'disabled'}>${price} cr</button>`}
       </div>`;
     })
@@ -233,7 +236,7 @@ export function stationHtml(game: Game, st: Station): string {
       <div class="credits">${game.cargo.credits} credits</div>
       <h3>Market</h3>${market}${surveyRow(game)}
       <h3>Repairs</h3>
-      <div class="trade-row"><span>Hull ${Math.ceil(game.player.hull)}/${game.player.stats.maxHull}${lostText(game)}</span>
+      <div class="trade-row"><span>${esc(game.player.name)}: hull ${Math.ceil(game.player.hull)}/${game.player.stats.maxHull}${lostText(game)}</span>
         <button class="btn small" data-action="repair" ${cost > 0 && game.cargo.credits > 0 ? '' : 'disabled'}>${cost > 0 ? `Repair (${cost} cr)` : 'No damage'}</button></div>
       <h3>Blueprints</h3>${offers}
       <div class="menu row">

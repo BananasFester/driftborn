@@ -5,7 +5,7 @@ import { DRIFT_EDGE, SITE_INFO, skyAt } from '../game/universe';
 import { drawBolt, drawSite } from './siteArt';
 import { FACTIONS } from '../game/factions';
 import type { Game } from '../game/game';
-import { MODULES } from '../game/modules';
+import { isWeapon, rarityColor } from '../game/modules';
 import type { Particle, Pickup } from '../game/entities';
 import type { Ship } from '../game/ship';
 import { RESOURCE_INFO } from '../game/types';
@@ -155,8 +155,54 @@ export function render(game: Game, dt: number): void {
     ctx.restore();
   }
 
+  // Missile bodies (their flames are drawn with the other light, below).
+  for (const p of game.projectiles) {
+    if (p.kind !== 'missile' || !onScreen(p.pos.x, p.pos.y, 30)) continue;
+    const a = Math.atan2(p.vel.y, p.vel.x);
+    const k = p.size / 3;
+    ctx.save();
+    ctx.translate(p.pos.x, p.pos.y);
+    ctx.rotate(a);
+    ctx.scale(k, k);
+    ctx.fillStyle = '#1a1c20';
+    ctx.fillRect(-5.2, -1.6, 8.4, 3.2);
+    ctx.fillStyle = '#8a9098';
+    ctx.fillRect(-5, -1.3, 8, 1.1);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.moveTo(3.2, -1.5);
+    ctx.lineTo(6, 0);
+    ctx.lineTo(3.2, 1.5);
+    ctx.fill();
+    ctx.fillStyle = '#2a2d33';
+    ctx.fillRect(-5.6, -2.6, 1.8, 5.2);
+    ctx.restore();
+  }
+
   ctx.globalCompositeOperation = 'lighter';
-  // Beams
+  // Weapon beams: laser pulses, a prism's jumps, point-defense tracers.
+  ctx.lineCap = 'round';
+  for (const b of game.beams) {
+    const jitter = 0.85 + Math.random() * 0.3;
+    for (const [lw, a, c] of [[b.width * 3.2 * jitter, 0.14, b.color], [b.width * 1.4, 0.45, b.color], [b.width * 0.5, 0.95, '#ffffff']] as [number, number, string][]) {
+      ctx.strokeStyle = c;
+      ctx.globalAlpha = a * b.alpha;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(b.from.x, b.from.y);
+      ctx.lineTo(b.to.x, b.to.y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    if (b.width < 2) continue;
+    drawGlow(ctx, b.color, b.from.x, b.from.y, b.width * 3.5, 0.8 * b.alpha, 0.7);
+    if (b.hit) {
+      drawGlow(ctx, b.color, b.to.x, b.to.y, b.width * 6 * jitter, 0.9 * b.alpha, 0.7);
+      drawGlow(ctx, '#ffffff', b.to.x, b.to.y, b.width * 1.6 * jitter, b.alpha, 0.9);
+    }
+  }
+  ctx.lineCap = 'butt';
+  // Mining beams
   for (const s of game.ships) {
     if (!s.beam) continue;
     const { from, to, color } = s.beam;
@@ -183,8 +229,17 @@ export function render(game: Game, dt: number): void {
   }
   // Projectiles
   for (const p of game.projectiles) {
-    if (!onScreen(p.pos.x, p.pos.y, 40)) continue;
-    const tail = 0.035;
+    if (!onScreen(p.pos.x, p.pos.y, p.kind === 'rail' ? 200 : 40)) continue;
+    if (p.kind === 'missile') {
+      // Exhaust flame behind the body.
+      const back = Math.atan2(p.vel.y, p.vel.x) + Math.PI;
+      const fx = p.pos.x + Math.cos(back) * 5.5 * (p.size / 3);
+      const fy = p.pos.y + Math.sin(back) * 5.5 * (p.size / 3);
+      drawGlow(ctx, '#ffb347', fx, fy, 7 + Math.random() * 3, 0.9, 0.7);
+      drawGlow(ctx, '#fff2d0', fx, fy, 2.5, 1, 0.9);
+      continue;
+    }
+    const tail = p.kind === 'rail' ? 0.07 : p.kind === 'pellet' ? 0.02 : 0.035;
     const tx = p.pos.x - p.vel.x * tail;
     const ty = p.pos.y - p.vel.y * tail;
     const lg = ctx.createLinearGradient(tx, ty, p.pos.x, p.pos.y);
@@ -203,7 +258,7 @@ export function render(game: Game, dt: number): void {
     ctx.moveTo(p.pos.x - p.vel.x * tail * 0.4, p.pos.y - p.vel.y * tail * 0.4);
     ctx.lineTo(p.pos.x, p.pos.y);
     ctx.stroke();
-    drawGlow(ctx, p.color, p.pos.x, p.pos.y, p.size * 4.5, 0.9, 0.6);
+    drawGlow(ctx, p.color, p.pos.x, p.pos.y, p.size * (p.kind === 'pellet' ? 2.5 : 4.5), p.kind === 'pellet' ? 0.6 : 0.9, 0.6);
   }
   ctx.lineCap = 'butt';
   for (const b of game.explore.bolts) drawBolt(ctx, b);
@@ -391,7 +446,7 @@ function drawParticle(ctx: CanvasRenderingContext2D, pt: Particle): void {
 function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup, time: number): void {
   const blink = pk.life < 10 && Math.sin(pk.life * 12) < 0;
   if (blink) return;
-  const color = pk.kind === 'blueprint' ? '#d39bff' : RESOURCE_INFO[pk.kind].color;
+  const color = pk.kind === 'blueprint' ? (pk.blueprint ? rarityColor(pk.blueprint) : '#d39bff') : RESOURCE_INFO[pk.kind].color;
   const bob = Math.sin(time * 3 + pk.pos.x) * 0.15 + 1;
   const prev = ctx.globalCompositeOperation;
   ctx.globalCompositeOperation = 'lighter';
@@ -404,9 +459,9 @@ function drawPickup(ctx: CanvasRenderingContext2D, pk: Pickup, time: number): vo
   ctx.strokeStyle = 'rgba(0,0,0,0.8)';
   switch (pk.kind) {
     case 'blueprint': {
-      ctx.fillStyle = 'rgba(60,20,90,0.85)';
+      ctx.fillStyle = 'rgba(18,16,30,0.88)';
       ctx.fillRect(-6, -6, 12, 12);
-      ctx.strokeStyle = '#e8c8ff';
+      ctx.strokeStyle = color;
       ctx.lineWidth = 0.8;
       ctx.strokeRect(-6, -6, 12, 12);
       ctx.globalAlpha = 0.7;
@@ -583,7 +638,7 @@ function drawScreenOverlay(game: Game): void {
 
   // Crosshair
   if (game.panel === 'none' && !player.dead && !device.touch) {
-    const hasWeapon = player.modules.some((m) => MODULES[m.type].weapon);
+    const hasWeapon = player.modules.some((m) => isWeapon(m.type));
     ctx.strokeStyle = hasWeapon ? 'rgba(255,138,107,0.9)' : 'rgba(125,255,178,0.9)';
     ctx.lineWidth = 1.5;
     const { x, y } = input.mouse;

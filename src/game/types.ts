@@ -1,6 +1,6 @@
 export type CargoResource = 'scrap' | 'ore' | 'crystal' | 'voidglass';
 export type Resource = CargoResource | 'credits';
-export type FactionId = 'player' | 'guild' | 'reavers' | 'rust' | 'wayfarers';
+export type FactionId = 'player' | 'guild' | 'reavers' | 'rust' | 'wayfarers' | 'cartographers';
 export type ModuleType =
   | 'core'
   | 'hull'
@@ -11,7 +11,19 @@ export type ModuleType =
   | 'miner'
   | 'cargo'
   | 'shield'
-  | 'reactor';
+  | 'reactor'
+  // Weapons beyond the Drift's (see modules.ts).
+  | 'laser'
+  | 'flak'
+  | 'missile'
+  | 'railgun'
+  | 'pointdef'
+  // Rare and exotic: blueprints found in the Deep only.
+  | 'repeater'
+  | 'lance'
+  | 'swarm'
+  | 'gauss'
+  | 'prism';
 
 export type Cost = Partial<Record<Resource, number>>;
 

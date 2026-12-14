@@ -5,6 +5,7 @@ import { rng } from '../core/rng';
 import { Vec, add, clamp, dist, dot, fromAngle, len, norm, rayCircle, scale, sub, wrapAngle } from '../core/vec';
 import { render } from '../render/renderer';
 import { moduleChunk } from '../render/shipArt';
+import { DEFAULT_LIVERY, type Livery, applyLivery, cleanLivery } from '../render/livery';
 import { ACT1_QUESTS } from '../story/act1';
 import { QuestManager } from '../story/quests';
 import { hints } from '../ui/controls';
@@ -12,19 +13,19 @@ import { TouchControls } from '../ui/touch';
 import { UI } from '../ui/ui';
 import { disarmed, updateAI } from './ai';
 import { BALANCE } from './balance';
-import { fireWeapons, updateProjectiles, updateStationGuns } from './combat';
+import { fireWeapons, updateBeams, updatePointDefense, updateProjectiles, updateStationGuns } from './combat';
 import { BUILD_SAFE_RADIUS, CELL, DOCK_RANGE, TRACTOR_RANGE } from './constants';
-import type { FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
+import type { BeamFx, FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
 import { EventBus } from './events';
 import { FACTIONS, Reputation } from './factions';
 import { burst, explosion, floatText, jettisonFx, shipDamageFx, smoke } from './fx';
 import { dropLoot, spawnPickups } from './loot';
 import { beamContactFx, crumble, mineCut, nugget, rockSurface } from './mining';
-import { MODULES, STARTING_UNLOCKS, coreGunActive } from './modules';
+import { MODULES, RARITY, STARTING_UNLOCKS, coreGunActive, defOf, isWeapon } from './modules';
 import { SAVE_VERSION, readSave, writeSave } from './save';
 import { type ModuleCell, type PlacedModule, Ship } from './ship';
 import { Explorer, emptyExplore } from './explore';
-import { Spawner } from './spawner';
+import { Spawner, spawnShip } from './spawner';
 import { siteById } from './universe';
 import { TEMPLATES } from './templates';
 import { CARGO_RESOURCES, CargoResource, Cost, ModuleType, RESOURCE_INFO, Resource } from './types';
@@ -55,6 +56,8 @@ export class Game {
   ships: Ship[] = [];
   rocks: Rock[] = [];
   projectiles: Projectile[] = [];
+  /** Weapon beams to draw this frame (see updateBeams). */
+  beams: BeamFx[] = [];
   pickups: Pickup[] = [];
   particles: Particle[] = [];
   texts: FloatText[] = [];
@@ -64,6 +67,8 @@ export class Game {
   player!: Ship;
   cargo: Record<Resource, number> = { scrap: 0, ore: 0, crystal: 0, voidglass: 0, credits: 0 };
   unlocked = new Set<ModuleType>();
+  /** The player's paint job (see render/livery.ts). */
+  livery: Livery = { ...DEFAULT_LIVERY };
   flags: Record<string, number | boolean> = {};
   time = 0;
   panel: Panel = 'title';
@@ -114,6 +119,7 @@ export class Game {
     this.ships = [];
     this.rocks = [];
     this.projectiles = [];
+    this.beams = [];
     this.pickups = [];
     this.particles = [];
     this.texts = [];
@@ -147,6 +153,7 @@ export class Game {
     this.player.angle = -0.4;
     this.player.setHealth(0.55);
     this.ships.push(this.player);
+    this.setLivery({ ...DEFAULT_LIVERY });
     this.cargo = { scrap: 10, ore: 0, crystal: 0, voidglass: 0, credits: 0 };
     this.unlocked = new Set(STARTING_UNLOCKS);
     this.camera.pos = { ...START_POS };
@@ -160,10 +167,11 @@ export class Game {
     const data = readSave();
     if (!data) return false;
     this.resetWorld();
-    this.player = new Ship(TEMPLATES.player_start.name, 'player', data.pos, data.design);
+    this.player = new Ship(data.shipName || TEMPLATES.player_start.name, 'player', data.pos, data.design);
     this.player.isPlayer = true;
     this.player.setAttached(data.modules);
     this.ships.push(this.player);
+    this.setLivery(cleanLivery(data.livery));
     this.cargo = { ...data.cargo };
     this.unlocked = new Set(data.unlocked);
     this.rep.reset(data.rep);
@@ -196,7 +204,15 @@ export class Game {
       lastStation: this.lastStation,
       knownPois: this.pois.filter((p) => p.known).map((p) => p.id),
       explore: this.explore.save(),
+      shipName: this.player.name,
+      livery: { ...this.livery },
     });
+  }
+
+  /** Repaint the player's ship. */
+  setLivery(l: Livery): void {
+    this.livery = l;
+    applyLivery(l);
   }
 
   get paused(): boolean {
@@ -286,6 +302,8 @@ export class Game {
     this.explore.update(this, dt);
 
     updateStationGuns(this, dt);
+    updateBeams(this, dt);
+    updatePointDefense(this);
     updateProjectiles(this, dt);
     this.collide();
     this.updatePickups(dt);
@@ -354,9 +372,10 @@ export class Game {
     if (i.mouseDown[2]) this.playerMine(dt, aim);
   }
 
-  private fire(at: Vec): void {
+  /** Fire at `at` (led ahead of a moving target); beams and missiles take `direct`, the target itself. */
+  private fire(at: Vec, direct: Vec = at): void {
     const p = this.player;
-    if (p.modules.some((m) => MODULES[m.type].weapon) || coreGunActive(p)) fireWeapons(this, p, at);
+    if (p.modules.some((m) => isWeapon(m.type)) || coreGunActive(p)) fireWeapons(this, p, at, direct);
     else this.warn('noweapon', 'No weapons fitted.', '#ff9a5e', 4);
   }
 
@@ -375,10 +394,10 @@ export class Game {
     }
     this.touch.lock = null;
     if (aim.mag > 0.25) {
-      const target = this.assistedAim(Math.atan2(aim.y, aim.x));
-      p.aim = target;
+      const { at, direct } = this.assistedAim(Math.atan2(aim.y, aim.x));
+      p.aim = at;
       p.aimAt = this.time;
-      this.fire(target);
+      this.fire(at, direct);
     }
     if (this.touch.mineHeld) {
       const rock = this.mineTarget();
@@ -395,8 +414,11 @@ export class Game {
     }
   }
 
-  /** Aim along the stick, snapping to (and leading) a hostile close to that line. */
-  private assistedAim(dir: number): Vec {
+  /**
+   * Aim along the stick, snapping to a hostile close to that line: `at` leads it for the guns, `direct` is the
+   * target itself (for beams and missiles).
+   */
+  private assistedAim(dir: number): { at: Vec; direct: Vec } {
     const p = this.player;
     const range = p.stats.weaponRange || 600;
     let best: Ship | null = null;
@@ -413,13 +435,17 @@ export class Game {
         best = s;
       }
     }
-    if (!best) return add(p.pos, fromAngle(dir, range * 0.9));
+    if (!best) {
+      const at = add(p.pos, fromAngle(dir, range * 0.9));
+      return { at, direct: at };
+    }
     this.touch.lock = { pos: best.pos, radius: best.stats.radius };
-    const weapons = p.modules.map((m) => MODULES[m.type].weapon).filter((w) => !!w);
-    const speed = weapons.length ? weapons.reduce((a, w) => a + w!.speed, 0) / weapons.length : 900;
+    // Guns only: beams hit at once and missiles steer themselves.
+    const guns = p.modules.map((m) => defOf(m).weapon).filter((w) => !!w && w.kind !== 'beam' && w.kind !== 'missile');
+    const speed = guns.length ? guns.reduce((a, w) => a + w!.speed, 0) / guns.length : 900;
     const t = dist(best.pos, p.pos) / speed;
     // Shots carry half the ship's velocity (see spawnProjectile), so lead by what's left.
-    return { x: best.pos.x + (best.vel.x - p.vel.x * 0.5) * t, y: best.pos.y + (best.vel.y - p.vel.y * 0.5) * t };
+    return { at: { x: best.pos.x + (best.vel.x - p.vel.x * 0.5) * t, y: best.pos.y + (best.vel.y - p.vel.y * 0.5) * t }, direct: { ...best.pos } };
   }
 
   /** Keep mining the same rock while it lasts, otherwise pick the nearest one in reach. */
@@ -643,6 +669,21 @@ export class Game {
     );
   }
 
+  /** A brood ship lets out a mite from the hold at `at`: it shoots out sideways and joins the fight. */
+  launchMite(parent: Ship, at: Vec): Ship {
+    const mite = spawnShip(this, 'rust_mite', parent.faction, at, 'husk');
+    const out = norm(sub(at, parent.pos));
+    const dir = len(out) > 0 ? out : fromAngle(parent.angle + Math.PI);
+    mite.angle = Math.atan2(dir.y, dir.x);
+    mite.vel = add(parent.vel, scale(dir, 140));
+    mite.roamer = parent.roamer;
+    mite.drone = true;
+    mite.ai!.target = parent.ai?.target ?? null;
+    smoke(this, at, 12, 1, parent.vel);
+    audio.sfxAt('jettison', at, 0.8);
+    return mite;
+  }
+
   /**
    * Damage a ship: a round hits the module `at`; a collision passes the point of contact, and the module nearest
    * it takes the damage.
@@ -704,7 +745,7 @@ export class Game {
     const names = [...new Set(lost.map((m) => MODULES[m.type].name.toLowerCase()))];
     const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
     this.msg(`Lost the ${list}. A station can rebuild ${lost.length > 1 ? 'them' : 'it'}.`, '#ff9a5e');
-    if (coreGunActive(ship) && lost.some((m) => MODULES[m.type].weapon)) {
+    if (coreGunActive(ship) && lost.some((m) => isWeapon(m.type))) {
       this.msg('MOTH: Our guns are gone. I have wired the core\'s debris cutter to the trigger. Do not expect much.', '#8fe3ff');
     }
     // A torn-off hold spills what no longer fits.
@@ -866,8 +907,11 @@ export class Game {
     if (this.unlocked.has(type)) return;
     this.unlocked.add(type);
     if (this.started) audio.sfx('blueprint');
-    this.msg(`Blueprint acquired: ${MODULES[type].name}`, '#d39bff');
-    if (this.player) floatText(this, this.player.pos, `Blueprint: ${MODULES[type].name}`, '#d39bff');
+    const rarity = MODULES[type].rarity;
+    const color = RARITY[rarity].color;
+    const label = rarity === 'common' ? 'Blueprint' : `${RARITY[rarity].label} blueprint`;
+    this.msg(`${label} acquired: ${MODULES[type].name}`, color);
+    if (this.player) floatText(this, this.player.pos, `${label}: ${MODULES[type].name}`, color);
   }
 
   // ---------------------------------------------------------------- lookups & messaging

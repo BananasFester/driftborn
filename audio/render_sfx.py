@@ -314,6 +314,102 @@ def cannon(v: int) -> np.ndarray:
     return drive(hpf(dsp.fit(x, n), 45, 2), 0.35) * dsp.env(n, 0.0005, 0.9, 0.0, 1.8)
 
 
+def laser(v: int) -> np.ndarray:
+    # A beam pulse burning for half a second: a short snap as it strikes, then an arc (radio interference gated
+    # into a fast crackle, band-passed and driven) over the power draw (the soundfont's Starship hum, low and
+    # steady) and a hiss of burning air, ending in a sizzle as it cuts out. No sweep: the pitch never moves.
+    rng = np.random.default_rng(80 + v)
+    n = int(0.62 * SR)
+    body = int(0.5 * SR)
+    snap = crack(v + 3, (1.35, 1.25)[v], 0.03)
+    arc = seg(static(), rng.uniform(0.2, 1.2), 0.55, 0.002, 0.05)
+    arc = drive(bpf(arc, 700, 5200, 2), 0.7) * stutter(len(arc), rng, (0.006, 0.02), (0.002, 0.008), 0.001)
+    hum = lpf(seg(nz(sfnote('8-125', ('A1', 'G1')[v], 2.0)), 0.3, 0.55, 0.01, 0.06), 1100, 2)
+    buzz = comb(bpf(wnoise(0.55), 200, 3000, 2), (98.0, 92.5)[v], 0.8, 0.7)
+    burn = darken(wnoise(0.55), 9000, 2500) * dsp.env(int(0.55 * SR), 0.01, 0.5, 0.0, 1.0)
+    fizz = decay(hpf(hiss('C5', 0.4), 3000, 2), 0.14, 1.3)
+    x = layer((snap, 0, -8), (arc, 0.005, -4), (hum, 0, -6), (buzz, 0.005, -12), (burn, 0.01, -16), (fizz, 0.46, -14),
+              *crackle(rng, 0.02, 0.5, 60, 40, -18))
+    x = dsp.fit(room(x, 0.3, 0.08, seed=13 + v), n)
+    return drive(hpf(x, 60, 2), 0.35) * dsp.env(n, 0.002, 0.16, body / SR - 0.06, 1.4)
+
+
+def missile(v: int) -> np.ndarray:
+    # A missile leaving the rack: the clamp letting go, a hard ignition pop, then the motor's roar (a recorded jet,
+    # band-passed) tearing away and losing its top end as it goes, with a crackling exhaust.
+    rng = np.random.default_rng(90 + v)
+    n = int(1.0 * SR)
+    clamp = decay(repitch(nz(rpg('metal_latch')), (0.7, 0.64)[v]), 0.12)
+    pop = crack(v, (1.05, 0.95)[v], 0.05)
+    thump = decay(lpf(repitch(nz(imp('punch_heavy', v)), 0.9), 1500, 2), 0.2)
+    motor = seg(nz(sfnote('7-125', 'C4', 3.0)), (0.6, 0.9)[v], 0.95, 0.004, 0.3)
+    motor = darken(bpf(motor, 180, 7000, 2), 8000, 900, 0.8) * dsp.env(len(motor), 0.006, 0.9, 0.0, 1.5)
+    blast = darken(seg(hiss('C5', 1.0), 0, 1.0, 0.002, 0.05), 7000, 600, 0.7) * dsp.env(int(1.0 * SR), 0.002, 0.7, 0.0, 2.0)
+    x = layer((clamp, 0, -10), (pop, 0.02, -6), (thump, 0.02, -4), (motor, 0.025, 0), (blast[:int(0.8 * SR)], 0.022, -8),
+              *crackle(rng, 0.05, 0.6, 50, 8, -18))
+    x = dsp.fit(room(x, 0.5, 0.12, seed=17 + v), n)
+    return drive(hpf(x, 50, 2), 0.4) * dsp.env(n, 0.0005, 0.85, 0.0, 1.4)
+
+
+def flak(v: int) -> np.ndarray:
+    # A flak gun: a shotgun-like blast (crack and a short body blow), a spray of shrapnel (a dense burst of the
+    # crackle grains), the air pushed out, and the spent shell clinking off the hull.
+    rng = np.random.default_rng(100 + v)
+    n = int(0.6 * SR)
+    snap = crack(v, (0.95, 0.88)[v], 0.06)
+    low = decay(boom((0.78, 0.72)[v], v), 0.3)
+    air = darken(wnoise(0.4), 8000, 700, 0.6) * dsp.env(int(0.4 * SR), 0.001, 0.35, 0.0, 2.2)
+    shell = decay(repitch(nz(imp('tin_medium', v + 1)), 1.3), 0.12)
+    x = layer((snap, 0, -1), (low, 0, -3), (air, 0.002, -9), (shell, 0.2, -16),
+              *crackle(rng, 0.01, 0.22, 220, 40, -9))
+    x = dsp.fit(room(x, 0.45, 0.1, seed=19 + v), n)
+    return drive(hpf(x, 50, 2), 0.45) * dsp.env(n, 0.0005, 0.55, 0.0, 1.6)
+
+
+def railgun(v: int) -> np.ndarray:
+    # An electromagnetic slam: a violent broadband crack on a deep boom, the soundfont's Filter Snap for the
+    # discharge, an electrical tail (interference, band-passed, dying fast), and the rails ringing (a metal strike
+    # through a comb tuned low), with the hull taking the recoil.
+    rng = np.random.default_rng(110 + v)
+    n = int(1.3 * SR)
+    snap = crack(v, (0.72, 0.66)[v], 0.09)
+    low = boom((0.5, 0.46)[v], v)
+    zap = decay(nz(sfnote('11-121', 'C4', 0.6)), 0.25)
+    tail = decay(drive(bpf(seg(static(), rng.uniform(0.2, 1.0), 0.5, 0.001, 0.1), 1200, 6500, 2), 0.6), 0.35, 2.4)
+    ring = decay(comb(repitch(nz(imp('metal_heavy', v + 1)), 0.7), (146.8, 138.6)[v], 0.9, 0.7), 1.0, 1.6)
+    hull = decay(repitch(nz(imp('plate_heavy', v)), 0.5), 0.7)
+    air = darken(wnoise(1.0), 9000, 300, 0.6) * dsp.env(int(1.0 * SR), 0.001, 0.9, 0.0, 2.0)
+    x = layer((snap, 0, 0), (low, 0, -2), (zap, 0, -8), (tail, 0.004, -9), (ring, 0.01, -14), (hull, 0.006, -9),
+              (air, 0.002, -10), *crackle(rng, 0.04, 0.5, 40, 5, -22))
+    x = dsp.fit(room(x, 0.9, 0.15, seed=23 + v), n)
+    return drive(hpf(x, 40, 2), 0.35) * dsp.env(n, 0.0005, 1.2, 0.0, 1.6)
+
+
+def pointdef(v: int) -> np.ndarray:
+    # Point defense: a short rattle of five tiny cracks a quick 28 ms apart, over the motor's whirr.
+    rng = np.random.default_rng(120 + v)
+    n = int(0.26 * SR)
+    shots = [(crack(v + k, rng.uniform(1.6, 1.9), 0.018), 0.028 * k, -2 - 1.5 * k) for k in range(5)]
+    whirr = bpf(seg(nz(sfnote('1-125', 'C4', 1.0)), 0.2, 0.2, 0.005, 0.05), 600, 3500, 2)
+    x = layer(*shots, (whirr, 0, -14), *crackle(rng, 0.01, 0.15, 120, 60, -16))
+    return drive(hpf(dsp.fit(x, n), 120, 2), 0.4) * dsp.env(n, 0.0005, 0.22, 0.02, 1.6)
+
+
+def refit(v: int) -> np.ndarray:
+    # A shipyard refit: a hydraulic press closing (burst noise, low), heavy clamps, a crackling weld, the power
+    # coming up through the module (a steady low hum fading in), and a final locking clunk.
+    rng = np.random.default_rng(130 + v)
+    press = decay(lpf(hiss('C4', 0.8), 2500, 2), 0.5, 1.2)
+    clamp = layer((repitch(nz(rpg('metal_latch')), 0.6), 0, 0), (decay(repitch(nz(imp('plate_heavy', v)), 0.65), 0.4), 0.01, -2))
+    weld = seg(static(), rng.uniform(0.3, 1.2), 0.45, 0.01, 0.08)
+    weld = drive(bpf(weld, 900, 4800, 2), 0.6) * stutter(len(weld), rng, (0.01, 0.04), (0.005, 0.03), 0.002)
+    hum = lpf(seg(nz(sfnote('8-125', 'C2', 2.0)), 0.2, 0.7, 0.3, 0.2), 800, 2)
+    lock = layer((decay(repitch(nz(imp('metal_heavy', v + 2)), 0.6), 0.4), 0, 0), (decay(repitch(nz(imp('punch_heavy', v)), 0.7), 0.3), 0, -3))
+    x = layer((press, 0, -8), (clamp, 0.12, -2), (weld, 0.3, -8), (hum, 0.45, -10), (lock, 0.95, 0), length=1.5)
+    x = room(x, 0.7, 0.14, seed=29 + v)
+    return drive(hpf(dsp.fit(x, int(1.5 * SR)), 45, 2), 0.35)
+
+
 def hit_hull(v: int) -> np.ndarray:
     crunch = decay(repitch(imp(('metal_heavy', 'plate_medium', 'metal_medium')[v], v), (0.78, 0.7, 0.72)[v]), 0.4)
     thump = decay(repitch(imp('punch_medium', v), 0.85), 0.3)
@@ -704,6 +800,8 @@ ONESHOTS = {
     'ui_open': (ui_open, 1, -21), 'comm': (comm, 1, -18), 'alarm': (alarm, 1, -15),
     'quest_start': (quest_start, 1, -13), 'quest_done': (quest_done, 1, -12), 'blueprint': (blueprint, 1, -13),
     'death': (death, 1, -10), 'respawn': (respawn, 1, -13),
+    'laser': (laser, 2, -15), 'missile': (missile, 2, -14), 'flak': (flak, 2, -12), 'railgun': (railgun, 2, -10),
+    'pointdef': (pointdef, 2, -18), 'refit': (refit, 1, -15),
 }
 LOOPS = {'mining': (mining_loop, -19), 'engine': (engine_loop, -21)}
 

@@ -7,7 +7,7 @@ import { burst, explosion } from './fx';
 import type { Game } from './game';
 import { staggerWingmen } from './ai';
 import { BALANCE } from './balance';
-import { deepGroup, spawnGroup } from './spawner';
+import { deepGroup, sentinelGroup, spawnGroup } from './spawner';
 import {
   BIOMES,
   CHUNK,
@@ -190,6 +190,16 @@ export class Explorer {
       const ships = spawnGroup(game, group.templates, group.faction, site.pos, 250, 450, group.role);
       if (group.faction === 'reavers') staggerWingmen(ships, BALANCE.wingmanWait);
       for (const s of ships) s.roamer = true;
+    }
+    // From tier IV out, the Cartographers' sentinels still keep watch over their beacons until someone reaches
+    // one. They hold their ground round it (see the sentinel role in ai.ts).
+    if (site?.kind === 'beacon' && this.state(site.id) !== 'known' && site.tier >= 4) {
+      const group = sentinelGroup(site.tier, true);
+      const ships = spawnGroup(game, group.templates, group.faction, site.pos, 180, 420, group.role);
+      for (const s of ships) {
+        s.roamer = true;
+        s.ai!.home = { ...site.pos };
+      }
     }
   }
 

@@ -21,7 +21,7 @@ export type Sfx =
   | 'blaster' | 'cannon' | 'hit_hull' | 'hit_shield' | 'hit_rock' | 'explode_small' | 'explode_big' | 'rock_break'
   | 'wreck_break' | 'pickup_scrap' | 'pickup_ore' | 'pickup_crystal' | 'credits' | 'build_place' | 'build_remove'
   | 'repair' | 'jettison' | 'error' | 'dock' | 'undock' | 'click' | 'ui_open' | 'comm' | 'alarm' | 'quest_start'
-  | 'quest_done' | 'blueprint' | 'death' | 'respawn';
+  | 'quest_done' | 'blueprint' | 'death' | 'respawn' | 'laser' | 'missile' | 'flak' | 'railgun' | 'pointdef' | 'refit';
 
 interface SfxDef {
   /** Base level, linear. */
@@ -66,6 +66,12 @@ const SFX: Record<Sfx, SfxDef> = {
   blueprint: { vol: 0.85, gap: 1, spread: 0, max: 1, duck: 2.4 },
   death: { vol: 0.95, gap: 1, spread: 0, max: 1, duck: 4 },
   respawn: { vol: 0.85, gap: 1, spread: 0, max: 1, duck: 3 },
+  laser: { vol: 0.6, gap: 0.06, spread: 0.05, max: 4 },
+  missile: { vol: 0.65, gap: 0.08, spread: 0.06, max: 3 },
+  flak: { vol: 0.65, gap: 0.06, spread: 0.06, max: 3 },
+  railgun: { vol: 0.8, gap: 0.1, spread: 0.03, max: 2 },
+  pointdef: { vol: 0.45, gap: 0.05, spread: 0.08, max: 3 },
+  refit: { vol: 0.85, gap: 0.3, spread: 0.03, max: 1 },
 };
 
 type LoopName = 'engine' | 'mining';
@@ -447,7 +453,7 @@ class AudioSystem {
   }
 
   /** Play an effect at a world position: panned by where it is on screen, quieter (then silent) off screen. */
-  sfxAt(name: Sfx, pos: Vec, vol = 1): void {
+  sfxAt(name: Sfx, pos: Vec, vol = 1, rate = 1): void {
     const cam = this.camera;
     if (!cam || !this.ctx) return;
     const s = cam.toScreen(pos);
@@ -456,7 +462,7 @@ class AudioSystem {
     const off = Math.hypot(dx, dy);
     if (off > 700) return;
     const pan = Math.max(-1, Math.min(1, (s.x / Math.max(1, cam.w)) * 2 - 1)) * 0.7;
-    this.sfx(name, { vol: (vol * Math.min(1, 0.6 + cam.zoom * 0.4)) / (1 + off / 180), pan });
+    this.sfx(name, { vol: (vol * Math.min(1, 0.6 + cam.zoom * 0.4)) / (1 + off / 180), pan, rate });
   }
 
   private duckFor(secs: number): void {

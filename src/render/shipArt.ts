@@ -98,6 +98,18 @@ export const PALETTES: Record<ArtStyle, Palette> = {
     lit: true,
     stripe: 'solid',
   },
+  cartographers: {
+    base: hex('#232a35'),
+    paint: hex('#0e121a'),
+    paint2: hex('#5fc8e8'),
+    trim: '#8fe3ff',
+    engine: '#8fe3ff',
+    window: '#c4f4ff',
+    glass: ['#03101a', '#2a86a8'],
+    corroded: false,
+    lit: true,
+    stripe: 'solid',
+  },
   derelict: {
     base: hex('#505762'),
     paint: hex('#6b4e3a'),
@@ -139,7 +151,21 @@ const cache = new Map<string, ShipSprite>();
 const CACHE_MAX = coarse ? 40 : 80;
 
 const keyOf = (cells: ModuleCell[], style: ArtStyle, seedSalt: number) =>
-  `${style}|${seedSalt}|${cells.map((c) => `${c.x},${c.y},${c.type}`).sort().join(';')}`;
+  `${style}|${seedSalt}|${cells.map((c) => `${c.x},${c.y},${c.type}${c.mk ?? ''}`).sort().join(';')}`;
+
+/**
+ * Repaint the player's ship: new livery colours replace the player palette, and every cached player sprite and
+ * turret head is dropped so the next frame draws the new look.
+ */
+export function repaintPlayer(paint: Partial<Pick<Palette, 'base' | 'paint' | 'paint2' | 'trim' | 'engine' | 'stripe'>>): void {
+  Object.assign(PALETTES.player, paint);
+  for (const [key, sp] of [...cache]) {
+    if (!key.startsWith('player|')) continue;
+    freeShipSprite(sp);
+    cache.delete(key);
+  }
+  for (const key of [...headCache.keys()]) if (key.endsWith('|player')) headCache.delete(key);
+}
 
 export function shipSprite(cells: ModuleCell[], style: ArtStyle, seedSalt = 0): ShipSprite {
   const key = keyOf(cells, style, seedSalt);
@@ -331,6 +357,8 @@ function generate(cells: ModuleCell[], style: ArtStyle, seed: number): ShipSprit
     e.restore();
   }
   if (pal.corroded && style === 'rust') rustVeins(g, e, cells, has, rnd);
+  if (style === 'cartographers') circuitry(g, e, cells, rnd);
+  for (const c of cells) if ((c.mk ?? 1) > 1) refitMarks(g, e, pal, c);
 
   // Nav light anchor points.
   const byY = [...cells].sort((a, b) => a.y - b.y || a.x - b.x);
@@ -660,6 +688,69 @@ function rustVeins(g: Ctx, e: Ctx, cells: ModuleCell[], has: (x: number, y: numb
         e.fill();
       }
     }
+  }
+}
+
+/** Cartographer hulls: fine conduits etched into the plating, glowing faintly. */
+function circuitry(g: Ctx, e: Ctx, cells: ModuleCell[], rnd: () => number): void {
+  for (const c of cells) {
+    if (c.type === 'thruster') continue;
+    const n = 2 + Math.floor(rnd() * 2);
+    for (let k = 0; k < n; k++) {
+      let x = c.x * CELL + (rnd() - 0.5) * CELL * 0.8;
+      let y = c.y * CELL + (rnd() - 0.5) * CELL * 0.8;
+      const pts: [number, number][] = [[x, y]];
+      let horiz = rnd() < 0.5;
+      for (let i = 0; i < 3; i++) {
+        const l = (2 + rnd() * 5) * (rnd() < 0.5 ? -1 : 1);
+        if (horiz) x += l;
+        else y += l;
+        x = Math.max(c.x * CELL - H + 1, Math.min(c.x * CELL + H - 1, x));
+        y = Math.max(c.y * CELL - H + 1, Math.min(c.y * CELL + H - 1, y));
+        pts.push([x, y]);
+        horiz = !horiz;
+      }
+      for (const [ctx, style, w] of [[g, 'rgba(2,6,10,0.9)', 0.8], [e, 'rgba(143,227,255,0.85)', 0.42]] as [Ctx, string, number][]) {
+        ctx.strokeStyle = style;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+        ctx.stroke();
+      }
+      const [ex, ey] = pts[pts.length - 1];
+      g.fillStyle = '#04080c';
+      g.fillRect(ex - 0.7, ey - 0.7, 1.4, 1.4);
+      e.fillStyle = 'rgba(190,245,255,0.9)';
+      e.fillRect(ex - 0.4, ey - 0.4, 0.8, 0.8);
+    }
+  }
+}
+
+/** A refitted module wears its mark: one chevron for Mk II, two for Mk III, in the hull's trim colour. */
+function refitMarks(g: Ctx, e: Ctx, pal: Palette, c: ModuleCell): void {
+  const n = (c.mk ?? 1) - 1;
+  const x0 = c.x * CELL - H + 1.6;
+  const y0 = c.y * CELL + H - 2.2;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + i * 2.2;
+    const path = (ctx: Ctx) => {
+      ctx.beginPath();
+      ctx.moveTo(x, y0 - 1.1);
+      ctx.lineTo(x + 1, y0);
+      ctx.lineTo(x, y0 + 1.1);
+    };
+    path(g);
+    g.strokeStyle = 'rgba(4,6,8,0.9)';
+    g.lineWidth = 1;
+    g.stroke();
+    path(g);
+    g.strokeStyle = '#e8eef5';
+    g.lineWidth = 0.45;
+    g.stroke();
+    path(e);
+    e.strokeStyle = pal.lit ? pal.trim : 'rgba(0,0,0,0)';
+    e.lineWidth = 0.5;
+    e.stroke();
   }
 }
 
@@ -1075,6 +1166,99 @@ const MODULE_ART: Record<ModuleType, ArtFn> = {
     s.turrets.push({ x: cx, y: cy, type: 'cannon' });
   },
 
+  flak(g, _e, pal, _r, _o, s, cx, cy) {
+    raisedPlate(g, -8.6, -8.6, 17.2, 17.2, 3, shade(pal.base, -0.03));
+    // Shell hoppers at the back corners.
+    for (const sy of [-1, 1]) {
+      const y = sy * 6 - 1.8;
+      g.fillStyle = 'rgba(0,0,0,0.45)';
+      g.fillRect(-7.6, y + 0.4, 3.6, 3.6);
+      g.fillStyle = metalGrad(g, -8, y, -4.4, y + 3.6, hex('#6b5a3a'));
+      g.fillRect(-8, y, 3.6, 3.6);
+      g.strokeStyle = 'rgba(6,8,10,0.85)';
+      g.lineWidth = 0.35;
+      g.strokeRect(-8, y, 3.6, 3.6);
+      g.fillStyle = rgb(pal.paint, 0.9);
+      g.fillRect(-7.6, y + 1.5, 2.8, 0.6);
+    }
+    turretRing(g, pal, 6.2);
+    s.turrets.push({ x: cx, y: cy, type: 'flak' });
+  },
+
+  laser(g, e, pal, _r, _o, s, cx, cy) {
+    beamBase(g, e, pal, '#ff4f7a', 6);
+    s.turrets.push({ x: cx, y: cy, type: 'laser' });
+  },
+
+  lance(g, e, pal, _r, _o, s, cx, cy) {
+    beamBase(g, e, pal, '#7ab8ff', 6.8);
+    s.turrets.push({ x: cx, y: cy, type: 'lance' });
+  },
+
+  prism(g, e, pal, _r, _o, s, cx, cy) {
+    // A Cartographer mount: an obsidian plate with a ring of glass studs.
+    raisedPlate(g, -8.6, -8.6, 17.2, 17.2, 4, hex('#232a36'));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      const x = Math.cos(a) * 7.3, y = Math.sin(a) * 7.3;
+      g.fillStyle = '#05090e';
+      g.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
+      e.fillStyle = '#8fe3ff';
+      e.globalAlpha = pal.lit ? 0.85 : 0;
+      e.fillRect(x - 0.45, y - 0.45, 0.9, 0.9);
+      e.globalAlpha = 1;
+    }
+    turretRing(g, pal, 5.8);
+    s.turrets.push({ x: cx, y: cy, type: 'prism' });
+  },
+
+  railgun(g, e, pal, _r, _o, s, cx, cy) {
+    railBase(g, e, pal);
+    s.turrets.push({ x: cx, y: cy, type: 'railgun' });
+  },
+
+  gauss(g, e, pal, _r, _o, s, cx, cy) {
+    railBase(g, e, pal);
+    // Capacitor banks either side.
+    for (const sy of [-1, 1]) {
+      g.fillStyle = cylGrad(g, -8, sy * 7.4 - 1, -8, sy * 7.4 + 1, hex('#3a4656'));
+      g.fillRect(-7.6, sy * 7.4 - 0.9, 15.2, 1.8);
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = 'rgba(4,6,8,0.8)';
+        g.fillRect(-6.6 + i * 3, sy * 7.4 - 0.9, 0.4, 1.8);
+      }
+    }
+    s.turrets.push({ x: cx, y: cy, type: 'gauss' });
+  },
+
+  repeater(g, _e, pal, _r, _o, s, cx, cy) {
+    raisedPlate(g, -8.6, -8.6, 17.2, 17.2, 3, shade(pal.base, 0));
+    // Ammunition belt feed curling into the ring.
+    pipe(g, -8, 5.5, -3.2, 5.5, 1.6, hex('#6a5a3a'));
+    pipe(g, -8, -5.5, -3.2, -5.5, 1.6, hex('#6a5a3a'));
+    turretRing(g, pal, 6.4);
+    s.turrets.push({ x: cx, y: cy, type: 'repeater' });
+  },
+
+  missile(g, e, pal) {
+    launcher(g, e, pal, 2, 3, 2.1);
+  },
+
+  swarm(g, e, pal) {
+    launcher(g, e, pal, 3, 3, 1.5);
+  },
+
+  pointdef(g, e, pal, _r, _o, s, cx, cy) {
+    raisedPlate(g, -7.4, -7.4, 14.8, 14.8, 2.6, shade(pal.base, 0.04));
+    vents(g, -6.4, -6.4, 3, 12.8, 4, false);
+    e.fillStyle = '#ffe08a';
+    e.globalAlpha = pal.lit ? 0.8 : 0;
+    e.fillRect(5.2, -5.8, 0.9, 0.9);
+    e.globalAlpha = 1;
+    turretRing(g, pal, 4.8);
+    s.turrets.push({ x: cx, y: cy, type: 'pointdef' });
+  },
+
   miner(g, e, pal, _r, open, s, cx, cy) {
     raisedPlate(g, -8.8, -7, 12, 14, 2, shade(pal.base, 0.04));
     // Heat-sink fins.
@@ -1261,6 +1445,88 @@ const MODULE_ART: Record<ModuleType, ArtFn> = {
   },
 };
 
+/** Beam laser mount: cooling fins round a turret ring, with a coloured focusing crystal showing at the back. */
+function beamBase(g: Ctx, e: Ctx, pal: Palette, glow: string, ring: number): void {
+  raisedPlate(g, -8.8, -8.8, 17.6, 17.6, 3.2, shade(pal.base, -0.04));
+  for (let i = 0; i < 5; i++) {
+    const y = -7.6 + i * 3.8;
+    g.fillStyle = 'rgba(6,8,10,0.85)';
+    g.fillRect(-8.2, y - 0.4, 2.6, 0.8);
+    g.fillStyle = 'rgba(200,215,230,0.3)';
+    g.fillRect(-8.2, y - 0.4, 2.6, 0.25);
+  }
+  g.fillStyle = '#05070a';
+  g.fillRect(-8.3, -1.4, 2.4, 2.8);
+  e.fillStyle = glow;
+  e.globalAlpha = pal.lit ? 0.85 : 0;
+  e.fillRect(-7.9, -1, 1.6, 2);
+  e.globalAlpha = 1;
+  turretRing(g, pal, ring);
+}
+
+/** Railgun mount: heavy plate, power conduits, and a blue glow in the capacitor slot. */
+function railBase(g: Ctx, e: Ctx, pal: Palette): void {
+  raisedPlate(g, -9, -9, 18, 18, 3.4, shade(pal.base, -0.08));
+  pipe(g, -8.4, -3, -5.4, -3, 1.2, hex('#3d4f66'));
+  pipe(g, -8.4, 3, -5.4, 3, 1.2, hex('#3d4f66'));
+  e.fillStyle = '#bfe8ff';
+  e.globalAlpha = pal.lit ? 0.6 : 0;
+  e.fillRect(-8.6, -0.5, 2.4, 1);
+  e.globalAlpha = 1;
+  turretRing(g, pal, 6.6);
+}
+
+/** A fixed missile launcher seen from above: rows of tubes, each with a warhead sitting in it. */
+function launcher(g: Ctx, e: Ctx, pal: Palette, cols: number, rows: number, r: number): void {
+  raisedPlate(g, -8.8, -8.8, 17.6, 17.6, 2.6, shade(pal.base, -0.02));
+  // Hazard paint on the blast deflector at the bow.
+  g.save();
+  g.beginPath();
+  g.rect(6.4, -8.2, 1.8, 16.4);
+  g.clip();
+  for (let i = 0; i < 10; i++) {
+    g.fillStyle = i % 2 ? rgb(pal.paint) : '#141418';
+    g.beginPath();
+    g.moveTo(6.4, -8.2 + i * 2);
+    g.lineTo(8.2, -8.2 + i * 2 - 1.8);
+    g.lineTo(8.2, -8.2 + i * 2 + 0.2);
+    g.lineTo(6.4, -8.2 + i * 2 + 2);
+    g.fill();
+  }
+  g.restore();
+  const sx = 12 / cols, sy = 14.4 / rows;
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const x = -6.6 + sx * (i + 0.5), y = -7.2 + sy * (j + 0.5);
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      g.beginPath();
+      g.arc(x + 0.3, y + 0.4, r + 0.2, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = metalGrad(g, x - r, y - r, x + r, y + r, shade(pal.base, 0.25));
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#07090c';
+      g.beginPath();
+      g.arc(x, y, r * 0.72, 0, Math.PI * 2);
+      g.fill();
+      // The warhead's nose cone.
+      const rg = g.createRadialGradient(x - r * 0.25, y - r * 0.25, 0.1, x, y, r * 0.6);
+      rg.addColorStop(0, '#f2e4c4');
+      rg.addColorStop(0.5, rgb(pal.paint));
+      rg.addColorStop(1, '#2a1a10');
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(x, y, r * 0.55, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  e.fillStyle = '#ffb347';
+  e.globalAlpha = pal.lit ? 0.75 : 0;
+  e.fillRect(-8.2, -8.2, 1, 1);
+  e.globalAlpha = 1;
+}
+
 function turretRing(g: Ctx, pal: Palette, r: number): void {
   g.fillStyle = 'rgba(0,0,0,0.5)';
   g.beginPath();
@@ -1297,7 +1563,9 @@ function turretHead(type: ModuleType, style: ArtStyle): { cv: HTMLCanvasElement;
   const [cv, g] = makeCanvas(W * PX, Hh * PX);
   g.setTransform(PX, 0, 0, PX, ox * PX, oy * PX);
   const body = shade(pal.base, 0.12);
-  if (type === 'cannon') {
+  if (type !== 'cannon' && type !== 'blaster') {
+    newHead(g, type, pal, body);
+  } else if (type === 'cannon') {
     // Heavy single barrel with a muzzle brake.
     g.fillStyle = cylGrad(g, 0, -1.8, 0, 1.8, hex('#5a616c'));
     g.fillRect(2, -1.7, 12.5, 3.4);
@@ -1358,6 +1626,202 @@ function turretHead(type: ModuleType, style: ArtStyle): { cv: HTMLCanvasElement;
   const out = { cv, ox, oy };
   headCache.set(key, out);
   return out;
+}
+
+/** A barrel lying along +x from x0 to x1, centred on y. */
+function barrel(g: Ctx, x0: number, x1: number, y: number, w: number, c: RGB): void {
+  g.fillStyle = cylGrad(g, 0, y - w / 2, 0, y + w / 2, c);
+  g.fillRect(x0, y - w / 2, x1 - x0, w);
+  g.strokeStyle = 'rgba(0,0,0,0.75)';
+  g.lineWidth = 0.3;
+  g.strokeRect(x0, y - w / 2, x1 - x0, w);
+}
+
+function roundBody(g: Ctx, r: number, body: RGB): void {
+  g.fillStyle = 'rgba(0,0,0,0.5)';
+  g.beginPath();
+  g.arc(0.3, 0.4, r + 0.2, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = metalGrad(g, -r, -r, r, r, body);
+  g.beginPath();
+  g.arc(0, 0, r, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = 'rgba(6,8,10,0.9)';
+  g.lineWidth = 0.45;
+  g.stroke();
+}
+
+function lensAt(g: Ctx, x: number, y: number, r: number, light: string, mid: string): void {
+  const rg = g.createRadialGradient(x - r * 0.3, y - r * 0.3, 0.1, x, y, r);
+  rg.addColorStop(0, '#ffffff');
+  rg.addColorStop(0.35, light);
+  rg.addColorStop(1, mid);
+  g.fillStyle = rg;
+  g.beginPath();
+  g.arc(x, y, r, 0, Math.PI * 2);
+  g.fill();
+}
+
+/** Turret heads of the weapons beyond the blaster and cannon. */
+function newHead(g: Ctx, type: ModuleType, pal: Palette, body: RGB): void {
+  switch (type) {
+    case 'flak': {
+      // Four stubby barrels side by side, on a squat box.
+      for (const y of [-3.3, -1.1, 1.1, 3.3]) barrel(g, 2, 9.6, y, 1.6, hex('#5e5a52'));
+      g.fillStyle = '#050608';
+      for (const y of [-3.3, -1.1, 1.1, 3.3]) g.fillRect(9.2, y - 0.45, 0.5, 0.9);
+      g.fillStyle = cylGrad(g, 0, -4.6, 0, 4.6, hex('#3f3c36'));
+      g.fillRect(6.6, -4.4, 1.4, 8.8);
+      chamferRect(g, -5, -5.2, 9.6, 10.4, 2);
+      g.fillStyle = metalGrad(g, -5, -5, 5, 5, body);
+      g.fill();
+      g.strokeStyle = 'rgba(6,8,10,0.9)';
+      g.lineWidth = 0.45;
+      g.stroke();
+      g.fillStyle = rgb(pal.paint);
+      g.fillRect(-3.8, -4, 1.3, 8);
+      rivet(g, 2.6, -3.4, 0.4);
+      rivet(g, 2.6, 3.4, 0.4);
+      break;
+    }
+    case 'laser':
+    case 'lance': {
+      const lance = type === 'lance';
+      const end = lance ? 15.6 : 13;
+      const w = lance ? 2.6 : 2;
+      barrel(g, 2, end - 1.5, 0, w, hex('#4f5560'));
+      // Focusing coils.
+      for (let i = 0; i < (lance ? 4 : 3); i++) {
+        const x = 5 + i * 2.4;
+        g.fillStyle = cylGrad(g, 0, -w / 2 - 0.5, 0, w / 2 + 0.5, hex(lance ? '#3a4a66' : '#5a3a44'));
+        g.fillRect(x, -w / 2 - 0.5, 1, w + 1);
+      }
+      g.fillStyle = '#07080b';
+      g.fillRect(end - 1.8, -w / 2 - 0.3, 1.9, w + 0.6);
+      lensAt(g, end - 0.8, 0, w * 0.42, lance ? '#a8d4ff' : '#ff8aa6', lance ? '#1d3a6a' : '#5a0f22');
+      if (lance) {
+        chamferRect(g, -5.6, -5, 10.8, 10, 2.2);
+        g.fillStyle = metalGrad(g, -5, -5, 5, 5, body);
+        g.fill();
+        g.strokeStyle = 'rgba(6,8,10,0.9)';
+        g.lineWidth = 0.45;
+        g.stroke();
+        vents(g, -3.8, -3.6, 3.8, 7.2, 4, true);
+      } else {
+        roundBody(g, 4.3, body);
+        g.fillStyle = 'rgba(10,12,16,0.85)';
+        g.fillRect(-2.6, -0.7, 4.2, 1.4);
+      }
+      g.fillStyle = rgb(pal.paint);
+      g.fillRect(lance ? 1.4 : 0.8, lance ? -4.4 : -3.6, 1.2, lance ? 8.8 : 7.2);
+      break;
+    }
+    case 'prism': {
+      // Forked mount holding a faceted crystal.
+      for (const y of [-2.6, 2.6]) barrel(g, 1, 10.4, y, 1.1, hex('#2a3340'));
+      g.beginPath();
+      g.moveTo(13.2, 0);
+      g.lineTo(9.6, -2.6);
+      g.lineTo(6.4, 0);
+      g.lineTo(9.6, 2.6);
+      g.closePath();
+      const cg = g.createLinearGradient(6.4, -2.6, 13.2, 2.6);
+      cg.addColorStop(0, '#effcff');
+      cg.addColorStop(0.35, '#8fe3ff');
+      cg.addColorStop(0.7, '#2a8ab0');
+      cg.addColorStop(1, '#0a2a3a');
+      g.fillStyle = cg;
+      g.fill();
+      g.strokeStyle = 'rgba(2,10,16,0.9)';
+      g.lineWidth = 0.35;
+      g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.6)';
+      g.lineWidth = 0.25;
+      g.beginPath();
+      g.moveTo(6.4, 0);
+      g.lineTo(13.2, 0);
+      g.moveTo(9.6, -2.6);
+      g.lineTo(9.6, 2.6);
+      g.stroke();
+      // Hexagonal housing.
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * 4.6, Math.sin(a) * 4.6);
+      }
+      g.closePath();
+      g.fillStyle = metalGrad(g, -4.6, -4.6, 4.6, 4.6, hex('#2a3240'));
+      g.fill();
+      g.strokeStyle = 'rgba(2,6,10,0.9)';
+      g.lineWidth = 0.45;
+      g.stroke();
+      lensAt(g, 0, 0, 1.6, '#8fe3ff', '#0a3a4a');
+      break;
+    }
+    case 'railgun':
+    case 'gauss': {
+      const gauss = type === 'gauss';
+      const end = gauss ? 17 : 15.4;
+      // Twin rails with the bore between them.
+      g.fillStyle = '#05070a';
+      g.fillRect(2, -1.1, end - 2, 2.2);
+      for (const y of [-1.7, 1.7]) barrel(g, 2, end, y, 1.2, hex(gauss ? '#6a7484' : '#56606e'));
+      g.fillStyle = 'rgba(191,232,255,0.55)';
+      g.fillRect(3, -0.25, end - 4, 0.5);
+      if (gauss) {
+        for (let i = 0; i < 5; i++) {
+          g.fillStyle = cylGrad(g, 0, -2.8, 0, 2.8, hex('#8a6a3a'));
+          g.fillRect(4 + i * 2.5, -2.8, 0.9, 5.6);
+        }
+      } else {
+        for (const x of [6, 11]) {
+          g.fillStyle = cylGrad(g, 0, -2.6, 0, 2.6, hex('#3a4452'));
+          g.fillRect(x, -2.6, 1.2, 5.2);
+        }
+      }
+      chamferRect(g, -6, -5.2, 10.8, 10.4, 2.6);
+      g.fillStyle = metalGrad(g, -6, -5, 5, 5, body);
+      g.fill();
+      g.strokeStyle = 'rgba(6,8,10,0.9)';
+      g.lineWidth = 0.45;
+      g.stroke();
+      g.fillStyle = rgb(pal.paint);
+      g.fillRect(-4.8, -4, 1.3, 8);
+      vents(g, -2.6, -3.4, 4.6, 6.8, 4, true);
+      break;
+    }
+    case 'repeater': {
+      // A rotary cluster of three barrels with a clamp ring.
+      for (const y of [-1.5, 0, 1.5]) barrel(g, 2, 12.6, y, 1.1, hex('#5e6672'));
+      g.fillStyle = cylGrad(g, 0, -2.6, 0, 2.6, hex('#2f343c'));
+      g.fillRect(8.6, -2.5, 1.4, 5);
+      g.fillRect(4.4, -2.5, 1, 5);
+      g.fillStyle = '#050608';
+      for (const y of [-1.5, 0, 1.5]) g.fillRect(12.3, y - 0.3, 0.4, 0.6);
+      roundBody(g, 4.6, body);
+      g.fillStyle = rgb(pal.paint);
+      g.beginPath();
+      g.arc(0, 0, 4.6, 2.3, 3.98);
+      g.lineTo(0, 0);
+      g.fill();
+      g.fillStyle = 'rgba(10,12,16,0.85)';
+      g.beginPath();
+      g.arc(0, 0, 1.8, 0, Math.PI * 2);
+      g.fill();
+      break;
+    }
+    case 'pointdef': {
+      for (const y of [-0.8, 0, 0.8]) barrel(g, 1.2, 8, y, 0.55, hex('#6a7280'));
+      g.fillStyle = '#2a2e35';
+      g.fillRect(6, -1.4, 0.8, 2.8);
+      roundBody(g, 2.9, body);
+      g.fillStyle = 'rgba(255,224,138,0.9)';
+      g.fillRect(-1.2, -0.4, 0.8, 0.8);
+      break;
+    }
+    default:
+      roundBody(g, 4, body);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1494,7 +1958,10 @@ export function drawShipArt(ctx: Ctx, cells: ModuleCell[], style: ArtStyle, o: S
     const m = mods?.find((mm) => mm.x * CELL === tr.x && mm.y * CELL === tr.y);
     let ang = 0;
     if (o.aim) ang = Math.atan2(o.aim.y - tr.y, o.aim.x - tr.x);
-    if (m) {
+    if (m && (m.pulse || tr.type === 'pointdef')) {
+      // A beam mid-pulse points where it's burning; point defense tracks its own targets (see combat.ts).
+      ang = m.turret ?? 0;
+    } else if (m) {
       const cur = m.turret ?? 0;
       let d = ang - cur;
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1503,9 +1970,10 @@ export function drawShipArt(ctx: Ctx, cells: ModuleCell[], style: ArtStyle, o: S
     }
     let recoil = 0;
     const def = MODULES[tr.type].weapon;
-    if (m && def && m.cooldown > 0) {
+    if (m && def && m.cooldown > 0 && def.kind !== 'beam') {
       const since = def.cooldown - m.cooldown;
-      recoil = Math.max(0, 1 - since / 0.14) * (tr.type === 'cannon' ? 2.2 : 1.2);
+      const kick = def.kind === 'rail' ? 2.8 : tr.type === 'cannon' ? 2.2 : def.kind === 'flak' ? 1.6 : 1.2;
+      recoil = Math.max(0, 1 - since / (def.kind === 'rail' ? 0.3 : 0.14)) * kick;
     }
     const head = turretHead(tr.type, style);
     ctx.save();

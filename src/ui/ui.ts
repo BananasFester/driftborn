@@ -3,7 +3,7 @@ import type { Game, Panel } from '../game/game';
 import { MODULES } from '../game/modules';
 import { hasSave } from '../game/save';
 import { CargoResource, ModuleType, RESOURCE_INFO } from '../game/types';
-import { BuildUI } from './build';
+import { BuildUI, type BuildTab } from './build';
 import { StarMap } from './starmap';
 import { Dialogue } from './dialogue';
 import { Hud } from './hud';
@@ -48,6 +48,13 @@ export class UI {
         audio.sfx('click');
         this.action(el.dataset.action!, el.dataset.arg ?? '');
       }
+    });
+    // The ship's name (shipyard, Paint): Enter renames, Escape gives up.
+    this.overlay.addEventListener('keydown', (e) => {
+      const el = e.target as HTMLInputElement;
+      if (el.id !== 'ship-name') return;
+      if (e.key === 'Enter') this.build.rename(el.value);
+      if (e.key === 'Enter' || e.key === 'Escape') el.blur();
     });
     // Volume sliders (Options). The panel isn't re-rendered while one is dragged.
     this.overlay.addEventListener('input', (e) => {
@@ -235,6 +242,18 @@ export class UI {
         break;
       case 'select':
         this.build.select(arg as ModuleType);
+        break;
+      case 'build-tab':
+        this.build.setTab(arg as BuildTab);
+        break;
+      case 'refit':
+        this.build.refit();
+        break;
+      case 'paint':
+        this.build.paint(arg);
+        break;
+      case 'rename':
+        this.build.rename(this.overlay.querySelector<HTMLInputElement>('#ship-name')?.value ?? '');
         break;
       case 'sell':
         this.sell(arg);

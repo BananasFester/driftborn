@@ -4,6 +4,7 @@ import type { QuestState } from '../story/quests';
 import { MODULES } from './modules';
 import type { ModuleCell } from './ship';
 import type { ExploreSave } from './explore';
+import type { Livery } from '../render/livery';
 import type { FactionId, ModuleType, Resource } from './types';
 
 export const SAVE_VERSION = 3;
@@ -25,6 +26,9 @@ export interface SaveData {
   knownPois: string[];
   /** What's been found out in the Deep (v3). */
   explore: ExploreSave;
+  /** The ship's name and paint job (added within v3: older saves have neither). */
+  shipName?: string;
+  livery?: Partial<Livery>;
 }
 
 /**

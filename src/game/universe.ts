@@ -278,20 +278,32 @@ function makeSite(cx: number, cy: number): Site | null {
 /** Blueprints a derelict might still hold, by tier. */
 export const DEEP_BLUEPRINTS: ModuleType[][] = [
   [],
-  ['armor', 'reactor', 'cannon'],
-  ['armor', 'reactor', 'cannon', 'shield'],
-  ['reactor', 'cannon', 'shield'],
+  ['armor', 'reactor', 'cannon', 'flak'],
+  ['armor', 'reactor', 'cannon', 'shield', 'flak', 'laser'],
+  ['reactor', 'cannon', 'shield', 'laser', 'missile'],
+  ['shield', 'missile', 'railgun', 'pointdef', 'repeater'],
+  ['railgun', 'pointdef', 'repeater', 'swarm', 'lance'],
+  ['repeater', 'swarm', 'gauss', 'lance'],
 ];
 
-/** What an outpost sells, by tier. */
+/**
+ * What an outpost sells: the Drift's staples close in, the newer weapons further out, and from tier IV now and
+ * then one rare blueprint, at a price.
+ */
 export function outpostOffers(site: Site): { type: ModuleType; price: number }[] {
   const r = new Rng(site.seed);
   const pool: [ModuleType, number][] = [['armor', 80], ['reactor', 130], ['cannon', 280], ['shield', 260], ['blaster', 50]];
-  const n = r.int(2, 3);
+  if (site.tier >= 2) pool.push(['flak', 220], ['laser', 340]);
+  if (site.tier >= 3) pool.push(['missile', 380], ['pointdef', 240], ['railgun', 460]);
+  const n = r.int(2, 3) + (site.tier >= 3 ? 1 : 0);
   const out: { type: ModuleType; price: number }[] = [];
   while (out.length < n) {
     const [type, price] = r.pick(pool);
     if (!out.some((o) => o.type === type)) out.push({ type, price: Math.round(price * (0.9 + r.next() * 0.25)) });
+  }
+  if (site.tier >= 4 && r.chance(0.3 + 0.1 * (site.tier - 4))) {
+    const [type, price] = r.pick<[ModuleType, number]>([['repeater', 950], ['swarm', 1050], ['lance', 1150], ['gauss', 1350]]);
+    out.push({ type, price: Math.round(price * (0.9 + r.next() * 0.3)) });
   }
   return out;
 }
@@ -408,7 +420,7 @@ export function buildChunk(cx: number, cy: number, lacks: (t: ModuleType) => boo
             faction: 'wayfarers',
             pos: { ...site.pos },
             radius: sr.range(78, 96),
-            weapon: { damage: 12, cooldown: 0.55, speed: 920, range: 760, spread: 0.04, color: '#c9b8ff', size: 3.5 },
+            weapon: { damage: 12, cooldown: 0.55, speed: 920, range: 760, spread: 0.04, color: '#c9b8ff', size: 3.5, sound: 'blaster' },
             offers: outpostOffers(site),
             blurb: outpostBlurb(site),
           }),

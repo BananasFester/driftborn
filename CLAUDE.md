@@ -14,8 +14,10 @@ Design, story and roadmap live in `docs/DESIGN.md`. Keep it updated when adding 
   `sim = await import('/tools/fightsim.ts')`, then `sim.batch({ build: sim.BUILDS.m7, foes: 'pairs' }, 60)` for win
   rate and hull left (see the file's header for pilots, builds and foes). Reload the page after a code change first,
   and import it only once `window.game` is the game (until the game starts, it's the `<canvas id="game">`).
-  For the Deep: `foes: 'deep', tier: 4, rust: 0.5` rolls a roaming group the way the spawner does, and
+  For the Deep: `foes: 'deep', tier: 4, rust: 0.5` rolls a roaming group the way the spawner does, `foes: 'sentinels'`
+  a beacon's guard, a template list with `faction: 'rust'` any group you like, and
   `sim.voyage({ build: sim.BUILDS.act1, seconds: 600 })` flies a long run out (discoveries, fights, deaths by cause).
+  `sim.trial('lance')` is the end-of-Act-I frame with three of one weapon, for comparing weapons head to head.
 
 - `node tools/trailer/record.mjs all` (dev server on port 5199, Chrome): renders the 60 s trailer from live gameplay to
   `tools/trailer/out/driftborn-trailer.mp4` (gitignored), H.264 + AAC, with no ffmpeg needed. Shots live in
@@ -52,12 +54,13 @@ src/
     game.ts      Game: owns all state, the frame loop, player control, docking, inventory, save/load
     ship.ts      Ship: design (the layout as built) + attached modules with their own HP, stats computed from what's
                  attached (computeStats), hit tests, break-off damage, field and station repair
-    modules.ts   MODULE definitions (stats, costs, weapon defs)  <- add new modules here
+    modules.ts   MODULE definitions (stats, costs, weapon defs, rarity)  <- add new modules here
+                 refit levels (Mk II/III scaling, refitCost); `defOf(cell)` gives a fitted module's stats
     balance.ts   difficulty knobs: NPC gunnery (fire rate, scatter, lead), Reaver pack staging, field repair
-    templates.ts NPC ship layouts                                <- add new enemy designs here
+    templates.ts NPC ship layouts, with stance (close/mid/long), elite flagships, brood ships  <- add new enemy designs here
     factions.ts  faction info + Reputation (hostility rules)
     ai.ts        NPC behaviour (raider / miner / guard / husk roles)
-    combat.ts    weapons, projectiles, station turrets
+    combat.ts    weapons by kind (bolt, flak, rail, missile, beam), point defense, projectiles, station turrets
     mining.ts    mining laser contact: finds the cut surface, carves cuts, sparks/dust/nuggets, mined-out breakup
     spawner.ts   population caps driven by story flags
     world.ts     the Drift's generation (seeded): stations, POIs, rocks
@@ -79,6 +82,7 @@ src/
     stationArt.ts  Haven, Gallows Rock and Wayfarer outposts (rolled from the id), from the rock and ship generators
     siteArt.ts   gravity wells, ion storms, beacons and lightning, drawn live (no sprites)
     spaceArt.ts  tiling painted nebulae (blended by region), star layers, planets, sun, vignette
+    livery.ts    the player's paint presets (hull paint, glow, stripe), applied through repaintPlayer
     glow.ts, noise.ts  glow/smoke sprites; seeded value noise, fbm, colour helpers
   audio/
     audio.ts     the sound system: effects (sfx / sfxAt), engine and mining loops, music director (moods,
@@ -98,15 +102,23 @@ src/
 - **Story flags** (`game.flags`) gate spawner pressure and world state (`reaverPressure`, `rustAwake`, `act1Complete`).
 - **Balance:** tune fights in `game/balance.ts`, not per weapon: NPCs fire `npcFireRate` as often as the player with
   `npcScatter` times the spread, and lead a moving target imperfectly (they always allow for their own motion).
+  Beams and missiles have their own knobs (`npcBeamError`, `npcBeamTrack`, `npcMissileTurn`).
   Groups are staged with `staggerWingmen` (ai.ts): each wingman circles out of range until the ship ahead of it dies,
-  it's shot, or its wait runs out. Reaver packs do this (`wingmanWait`), and so does Uninvited Guests. Pack sizes by
+  it's shot, or its wait runs out; long-stance ships go last. Reaver packs do this (`wingmanWait`), and so does Uninvited Guests. Pack sizes by
   story stage are in `reaverPack` (spawner.ts). Quest targets (`questTag`) never flee; other raiders are driven off once their guns
   are shot off (`Ship.routed`: they run, and count as a kill for quests the moment it happens). With per-module damage a ship with one gun can be disarmed in a few hits, which is why the player's
   core fires a weak gun (`CORE_GUN`) when all theirs are gone.
   Check a balance change by simulating the fight rather than by feel, with `tools/fightsim.ts`: compare win rates
   and hull left before and after, for good, average and poor aim.
 - **Ship-local space:** +x is the bow. Module cells are `CELL` (20) world units apart. The core is at (0,0).
-- **Art is procedural and cached.** Ship sprites are keyed by layout + style (`shipSprite`), rocks by id, stations by id, so generation cost is paid once. A new module type needs an entry in `MODULE_ART` (shipArt.ts). Faction looks live in `PALETTES`. Light comes from the upper left everywhere; keep new art consistent with that.
+- **Module stats come from `defOf(cell)`** (or `moduleDef(type, mk)`), which applies the module's refit level;
+  `MODULES[type]` is the Mk I base, fine for names, costs, rarity and "is it a weapon". Rebuild and refund prices
+  use `fittedCost`, which counts refits. A weapon's `kind` picks its behaviour in `fireModule`, `updateProjectiles`
+  and `updateBeams` (combat.ts): a new kind goes there, with a `sound`, a `MODULE_ART` entry and a turret head
+  (`newHead`, shipArt.ts). Beams are drawn from `game.beams`, rebuilt every frame (entries with `life` linger).
+  Missile splash spreads a hit's damage over nearby modules; it never adds to it. Check a new weapon against the
+  others with `sim.trial` before shipping it, and a new enemy design with `sim.damageTaken` and a 1v1 `sim.batch`.
+- **Art is procedural and cached.** Ship sprites are keyed by layout + style (`shipSprite`), rocks by id, stations by id, so generation cost is paid once. A new module type needs an entry in `MODULE_ART` (shipArt.ts). Faction looks live in `PALETTES`; the player's paint is `game.livery` (`setLivery`), and `repaintPlayer` drops their cached sprites. Light comes from the upper left everywhere; keep new art consistent with that.
   Mining carves rocks: each cut is a `Scar` on the `Rock`, cut out of the cached sprite (and replayed if the sprite
   is regenerated), and the cut-out material flies off as a `piece` particle from the `render/pieces.ts` pool. The
   laser stops at `Rock.profile`, the surface read from the sprite the first time a laser touches the rock and
@@ -145,7 +157,9 @@ src/
   Ships spawned out there are `roamer`s: the Drift's caps ignore them and they're culled 9,000m behind the player.
   New site kinds need an entry in `SITE_INFO`, content in `buildChunk`, a discovery line in `Explorer.discover`,
   and art (siteArt.ts) if they aren't rocks or a station. Discovery sounds reuse `comm`, `blueprint`, `quest_start`.
-- **Saving** is `localStorage` (`SAVE_KEY`). The world regenerates from a seed; only player, quests, rep, flags, unlocks and exploration persist (save v3).
+- **Saving** is `localStorage` (`SAVE_KEY`). The world regenerates from a seed; only player (design with refit levels,
+  ship name, livery), quests, rep, flags, unlocks and exploration persist (save v3). New optional fields need no
+  version bump: load them with a default.
   On a breaking change, bump `SAVE_VERSION` and add a step to `MIGRATIONS` (save.ts) that upgrades the previous
   version, so players keep their progress.
 - **Module damage:** `Ship.design` is the layout as built (build mode edits it, saves keep it); `Ship.modules` is what's

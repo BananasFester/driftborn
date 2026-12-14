@@ -652,6 +652,133 @@ canvas.starmap {
   width: 100%;
   margin-top: 8px;
 }
+.build-panel h2 .ship-name {
+  color: var(--dim);
+  font-weight: 400;
+  font-size: 0.8em;
+  margin-left: 6px;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 8px;
+}
+.tab {
+  flex: 1;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--dim);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  padding: 6px 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.tab.sel {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(94, 224, 255, 0.12);
+}
+.mod-cat {
+  margin: 6px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.mod-more {
+  font-size: 11.5px;
+  padding: 2px 8px 4px;
+  font-style: italic;
+}
+.mod-stats {
+  margin-top: 4px;
+  color: #b8c7d6;
+}
+.refit-box {
+  margin: 10px 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.refit-box .btn {
+  width: 100%;
+}
+.mk {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  border: 1px solid currentColor;
+  margin-left: 4px;
+}
+.mk1 {
+  color: var(--dim);
+}
+.mk2 {
+  color: #9be37a;
+}
+.mk3 {
+  color: #ffd65a;
+}
+.name-row {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+.name-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font);
+  font-size: 14px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  padding: 5px 8px;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.paint {
+  width: 34px;
+  height: 34px;
+  padding: 3px;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.paint span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+}
+.paint.sel {
+  border-color: var(--accent);
+}
+.stripes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.stripes .btn.sel {
+  border-color: var(--accent);
+  color: var(--text);
+}
 
 .tip {
   margin-top: 12px;

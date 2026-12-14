@@ -16,6 +16,8 @@ export class Input {
 
   constructor(canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
+      // Typing in a text field (the ship's name) isn't game input.
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea')) return;
       if (!this.keys.has(e.code)) this.pressed.add(e.code);
       this.keys.add(e.code);
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();

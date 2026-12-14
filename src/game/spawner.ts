@@ -6,17 +6,18 @@ import { BALANCE } from './balance';
 import { WORLD_RADIUS } from './constants';
 import type { Game } from './game';
 import { Ship } from './ship';
-import { TEMPLATES, TemplateId } from './templates';
+import { TemplateId, template } from './templates';
 import type { FactionId } from './types';
 
 const NAMES: Partial<Record<FactionId, string[]>> = {
   reavers: ['Knifewing', 'Blackfin', 'Grinder', "Hangman's Due", 'Tallow', 'Red Mercy', 'Scald', 'Gutterhawk', 'Last Laugh', 'Cinderjaw'],
   guild: ['Pickaxe', 'Ore Mule', 'Slow Mary', 'Deep Vein', 'Old Grit', 'Hauler Nine', 'Patience', 'Copper Kettle'],
   rust: ['Husk', 'Hollow Thing', 'Shell', 'Revenant Hull', 'Thing That Was Ship'],
+  cartographers: ['Meridian', 'Plumb Line', 'Azimuth', 'Parallax', 'Datum', 'Isobar', 'Transit', 'Vigil'],
 };
 
-export function spawnShip(game: Game, template: TemplateId, faction: FactionId, pos: Vec, role: AIRole): Ship {
-  const t = TEMPLATES[template];
+export function spawnShip(game: Game, id: TemplateId, faction: FactionId, pos: Vec, role: AIRole): Ship {
+  const t = template(id);
   // A nickname nobody else of the faction is flying under right now, if there's one left.
   const used = new Set(game.ships.filter((s) => !s.dead && s.faction === faction).map((s) => s.name.split('"')[1]));
   const free = NAMES[faction]?.filter((n) => !used.has(n)) ?? [];
@@ -24,7 +25,9 @@ export function spawnShip(game: Game, template: TemplateId, faction: FactionId, 
   const name = pool ? `${t.name} "${rng.pick(pool)}"` : t.name;
   const ship = new Ship(name, faction, pos, t.layout.map(([x, y, type]) => ({ x, y, type })));
   ship.angle = rng.range(-Math.PI, Math.PI);
-  ship.ai = makeAI(role, pos);
+  ship.ai = makeAI(t.brood && role === 'husk' ? 'carrier' : role, pos, t.stance ?? null);
+  ship.elite = !!t.elite;
+  ship.template = id;
   game.ships.push(ship);
   return ship;
 }
@@ -79,28 +82,55 @@ export interface DeepGroup {
  */
 const DEEP_REAVERS: [pool: TemplateId[], min: number, max: number][] = [
   [['reaver_scout', 'reaver_scout', 'reaver_raider'], 1, 2],
-  [['reaver_scout', 'reaver_raider', 'reaver_raider'], 1, 3],
-  [['reaver_scout', 'reaver_raider', 'reaver_raider', 'reaver_brute'], 1, 3],
-  [['reaver_scout', 'reaver_raider', 'reaver_raider', 'reaver_brute'], 2, 3],
-  [['reaver_raider', 'reaver_raider', 'reaver_brute'], 2, 4],
-  [['reaver_raider', 'reaver_brute', 'reaver_brute'], 3, 4],
+  [['reaver_scout', 'reaver_raider', 'reaver_raider', 'reaver_lancer'], 1, 3],
+  [['reaver_scout', 'reaver_raider', 'reaver_lancer', 'reaver_stinger', 'reaver_brute'], 1, 3],
+  [['reaver_raider', 'reaver_lancer', 'reaver_stinger', 'reaver_marauder', 'reaver_brute'], 2, 3],
+  [['reaver_raider', 'reaver_lancer', 'reaver_stinger', 'reaver_marauder', 'reaver_brute'], 2, 4],
+  [['reaver_lancer', 'reaver_stinger', 'reaver_marauder', 'reaver_brute', 'reaver_brute'], 3, 4],
 ];
 const DEEP_RUST: [pool: TemplateId[], min: number, max: number][] = [
   [['rust_husk'], 1, 1],
   [['rust_husk'], 1, 2],
-  [['rust_husk', 'rust_husk', 'rust_hulk'], 1, 3],
-  [['rust_husk', 'rust_husk', 'rust_hulk'], 2, 3],
-  [['rust_husk', 'rust_hulk'], 2, 4],
-  [['rust_husk', 'rust_hulk', 'rust_hulk'], 3, 4],
+  [['rust_husk', 'rust_husk', 'rust_spitter', 'rust_hulk'], 1, 3],
+  [['rust_husk', 'rust_spitter', 'rust_spitter', 'rust_hulk'], 2, 3],
+  [['rust_husk', 'rust_spitter', 'rust_hulk', 'rust_carrier'], 2, 4],
+  [['rust_spitter', 'rust_hulk', 'rust_hulk', 'rust_carrier'], 3, 4],
 ];
+/** Cartographer sentinels, tiers IV to VI: pickets of wisps, keepers from V. */
+const DEEP_SENTINELS: [pool: TemplateId[], min: number, max: number][] = [
+  [['sentinel_wisp', 'sentinel_wisp', 'sentinel_keeper'], 2, 2],
+  [['sentinel_wisp', 'sentinel_wisp', 'sentinel_keeper'], 2, 3],
+  [['sentinel_wisp', 'sentinel_keeper', 'sentinel_keeper'], 3, 3],
+];
+/** The chance a group at tier V or VI is a flagship instead (Reavers, Rust), with one escort from the pool. */
+const ELITE_CHANCE = [0, 0, 0, 0, 0.12, 0.25];
 
+/** Who roams the Deep at a tier: Rust with chance `rust`, sentinels sometimes from tier IV, otherwise Reavers. */
 export function deepGroup(tier: number, rust: number): DeepGroup {
+  const t = Math.max(1, Math.min(6, tier));
+  if (t >= 4 && rng.chance(0.06 * (t - 3))) return sentinelGroup(t, false);
   const isRust = rng.chance(rust);
-  const [pool, min, max] = (isRust ? DEEP_RUST : DEEP_REAVERS)[Math.max(1, Math.min(6, tier)) - 1];
-  const templates = Array.from({ length: rng.int(min, max) }, () => rng.pick(pool));
+  const [pool, min, max] = (isRust ? DEEP_RUST : DEEP_REAVERS)[t - 1];
+  let templates = Array.from({ length: rng.int(min, max) }, () => rng.pick(pool));
+  if (rng.chance(ELITE_CHANCE[t - 1])) {
+    const flagship: TemplateId = isRust ? (t >= 6 ? 'rust_colossus' : 'rust_carrier') : 'reaver_warlord';
+    templates = [flagship, templates[0]];
+  }
   // A pair at tier I is never two raiders (the same rule as Clipping Wings).
-  if (!isRust && tier <= 1 && templates.length === 2 && templates[0] === 'reaver_raider' && templates[1] === 'reaver_raider') templates[1] = 'reaver_scout';
+  if (!isRust && t <= 1 && templates.length === 2 && templates[0] === 'reaver_raider' && templates[1] === 'reaver_raider') templates[1] = 'reaver_scout';
   return isRust ? { faction: 'rust', templates, role: 'husk' } : { faction: 'reavers', templates, role: 'raider' };
+}
+
+/**
+ * Sentinels at a tier (IV or more). Guarding a beacon, a group is a step stronger, and the deepest are now and then
+ * an Arbiter with one escort.
+ */
+export function sentinelGroup(tier: number, beacon: boolean): DeepGroup {
+  const t = Math.max(4, Math.min(6, tier + (beacon ? 1 : 0)));
+  const [pool, min, max] = DEEP_SENTINELS[t - 4];
+  let templates = Array.from({ length: rng.int(min, max) }, () => rng.pick(pool));
+  if (beacon && tier >= 5 && rng.chance(tier >= 6 ? 0.4 : 0.15)) templates = ['sentinel_arbiter', templates[0]];
+  return { faction: 'cartographers', templates, role: 'sentinel' };
 }
 
 /** Keeps the sector populated, scaling pressure with story progress. */
