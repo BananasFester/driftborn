@@ -77,6 +77,8 @@ export class Game {
   private mineHit = false;
   private warnAt: Record<string, number> = {};
   private deathTimer = 0;
+  /** Unsold survey data lost in the last death, in credits (for the death screen). */
+  surveyLost = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -740,6 +742,9 @@ export class Game {
       this.cargo[r] = 0;
     }
     this.cargo.credits = Math.floor(this.cargo.credits * 0.9);
+    // MOTH's backups keep the ship, not the survey: unsold data dies with it. Sell it while you can.
+    this.surveyLost = Math.floor(this.explore.survey);
+    this.explore.survey = 0;
     this.deathTimer = 1.8;
     audio.sfx('death');
   }

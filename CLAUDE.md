@@ -12,7 +12,10 @@ Design, story and roadmap live in `docs/DESIGN.md`. Keep it updated when adding 
 - `tools/make-icons.sh`: re-render `public/icons/*` from the game's art with headless Chrome (needs the dev server)
 - `tools/fightsim.ts`: headless fight simulator for balance work. From the dev console:
   `sim = await import('/tools/fightsim.ts')`, then `sim.batch({ build: sim.BUILDS.m7, foes: 'pairs' }, 60)` for win
-  rate and hull left (see the file's header for pilots, builds and foes). Reload the page after a code change first.
+  rate and hull left (see the file's header for pilots, builds and foes). Reload the page after a code change first,
+  and import it only once `window.game` is the game (until the game starts, it's the `<canvas id="game">`).
+  For the Deep: `foes: 'deep', tier: 4, rust: 0.5` rolls a roaming group the way the spawner does, and
+  `sim.voyage({ build: sim.BUILDS.act1, seconds: 600 })` flies a long run out (discoveries, fights, deaths by cause).
 
 In dev, `window.game` exposes the `Game` instance for console poking (for example `game.cargo.scrap = 500`),
 `window.audio` the sound system (`audio.debug()` for its state, `audio.level()` for the output level in dBFS), and

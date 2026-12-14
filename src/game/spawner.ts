@@ -17,8 +17,11 @@ const NAMES: Partial<Record<FactionId, string[]>> = {
 
 export function spawnShip(game: Game, template: TemplateId, faction: FactionId, pos: Vec, role: AIRole): Ship {
   const t = TEMPLATES[template];
-  const names = NAMES[faction];
-  const name = names ? `${t.name} "${rng.pick(names)}"` : t.name;
+  // A nickname nobody else of the faction is flying under right now, if there's one left.
+  const used = new Set(game.ships.filter((s) => !s.dead && s.faction === faction).map((s) => s.name.split('"')[1]));
+  const free = NAMES[faction]?.filter((n) => !used.has(n)) ?? [];
+  const pool = free.length ? free : NAMES[faction];
+  const name = pool ? `${t.name} "${rng.pick(pool)}"` : t.name;
   const ship = new Ship(name, faction, pos, t.layout.map(([x, y, type]) => ({ x, y, type })));
   ship.angle = rng.range(-Math.PI, Math.PI);
   ship.ai = makeAI(role, pos);
@@ -60,6 +63,44 @@ export function reaverPack(stage: PackStage, rustAwake: boolean): TemplateId[] {
   const pack = Array.from({ length: rng.int(1, 2) }, () => rng.pick(pool));
   if (pack.length === 2 && pack[0] === 'reaver_raider' && pack[1] === 'reaver_raider') pack[1] = 'reaver_scout';
   return pack;
+}
+
+/** A group roaming the Deep at a danger tier: Rust with chance `rust` (the biome's), otherwise a Reaver pack. */
+export interface DeepGroup {
+  faction: FactionId;
+  templates: TemplateId[];
+  role: AIRole;
+}
+
+/**
+ * Who roams the Deep at each danger tier: ships, with how many at least and at most. Each tier is a step up from
+ * the last (checked with tools/fightsim.ts against the builds there): I is Clipping Wings' pairs, II and III the
+ * late Act I packs, and IV-VI ask for a bigger ship than Act I's.
+ */
+const DEEP_REAVERS: [pool: TemplateId[], min: number, max: number][] = [
+  [['reaver_scout', 'reaver_scout', 'reaver_raider'], 1, 2],
+  [['reaver_scout', 'reaver_raider', 'reaver_raider'], 1, 3],
+  [['reaver_scout', 'reaver_raider', 'reaver_raider', 'reaver_brute'], 1, 3],
+  [['reaver_scout', 'reaver_raider', 'reaver_raider', 'reaver_brute'], 2, 3],
+  [['reaver_raider', 'reaver_raider', 'reaver_brute'], 2, 4],
+  [['reaver_raider', 'reaver_brute', 'reaver_brute'], 3, 4],
+];
+const DEEP_RUST: [pool: TemplateId[], min: number, max: number][] = [
+  [['rust_husk'], 1, 1],
+  [['rust_husk'], 1, 2],
+  [['rust_husk', 'rust_husk', 'rust_hulk'], 1, 3],
+  [['rust_husk', 'rust_husk', 'rust_hulk'], 2, 3],
+  [['rust_husk', 'rust_hulk'], 2, 4],
+  [['rust_husk', 'rust_hulk', 'rust_hulk'], 3, 4],
+];
+
+export function deepGroup(tier: number, rust: number): DeepGroup {
+  const isRust = rng.chance(rust);
+  const [pool, min, max] = (isRust ? DEEP_RUST : DEEP_REAVERS)[Math.max(1, Math.min(6, tier)) - 1];
+  const templates = Array.from({ length: rng.int(min, max) }, () => rng.pick(pool));
+  // A pair at tier I is never two raiders (the same rule as Clipping Wings).
+  if (!isRust && tier <= 1 && templates.length === 2 && templates[0] === 'reaver_raider' && templates[1] === 'reaver_raider') templates[1] = 'reaver_scout';
+  return isRust ? { faction: 'rust', templates, role: 'husk' } : { faction: 'reavers', templates, role: 'raider' };
 }
 
 /** Keeps the sector populated, scaling pressure with story progress. */
@@ -126,15 +167,10 @@ export class Spawner {
     // Out of sight, and not on top of an outpost.
     const pos = add(p.pos, fromAngle(rng.range(0, Math.PI * 2), rng.range(2600, 3600)));
     if (inDrift(pos) || game.stations.some((st) => dist(st.pos, pos) < 1600)) return;
-    let ships: Ship[];
-    if (rng.chance(info.rust)) {
-      const pool: TemplateId[] = tier >= 3 ? ['rust_husk', 'rust_husk', 'rust_hulk'] : ['rust_husk'];
-      ships = spawnGroup(game, Array.from({ length: rng.int(1, Math.min(3, tier)) }, () => rng.pick(pool)), 'rust', pos, 0, 140, 'husk');
-    } else {
-      const stage: PackStage = tier >= 2 ? 'packs' : 'pairs';
-      ships = spawnGroup(game, reaverPack(stage, tier >= 3), 'reavers', pos, 0, 120, 'raider');
-      staggerWingmen(ships, BALANCE.wingmanWait);
-    }
+    // The Rust stays asleep in the Hollow until the story wakes it: Reavers roam its country until then.
+    const group = deepGroup(tier, game.flags.rustAwake ? info.rust : 0);
+    const ships = spawnGroup(game, group.templates, group.faction, pos, 0, 130, group.role);
+    if (group.faction === 'reavers') staggerWingmen(ships, BALANCE.wingmanWait);
     for (const s of ships) s.roamer = true;
   }
 

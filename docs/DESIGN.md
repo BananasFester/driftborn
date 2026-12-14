@@ -113,23 +113,38 @@ chunks around the player (`game/explore.ts`). Pillars: adventure, the unknown, d
 
 - **Regions**: space is divided into named regions (a Voronoi of jittered points 18,000m apart), each with a biome
   that sets its rocks, its sky and what lives there: asteroid shoals, crystal fields, wreck graveyards, storm veils,
-  empty dark, and Rust country. Entering a new region names it ("Harrow Shoals · Asteroid shoals · Danger I").
-- **Risk rises with distance**: the danger tier goes up every 15,000m from Haven (to VI). Higher tiers spawn
-  bigger roaming Reaver packs and Rust groups (hulks from tier III), scaled by the biome (Rust country is worst, the
-  empty dark nearly safe). Roamers are culled once far behind you. No fuel: the pull home is risk and cargo.
+  empty dark, and blighted space. Entering a new region names it ("Harrow Shoals · Asteroid shoals · Danger I").
+- **Risk rises with distance**: the danger tier goes up every 15,000m from Haven (to VI), and roaming groups grow
+  with it (`DEEP_REAVERS` / `DEEP_RUST` in spawner.ts). How many roam near you depends on the biome (the blight is
+  worst, the empty dark nearly safe). Roamers keep to where they spawned (you can steer around them on the radar)
+  and are culled once far behind you. No fuel: the pull home is risk, cargo and unsold survey data.
+
+  | Tier | Reavers | Rust (once awake) | End of Act I ship wins (Reavers / Rust) |
+  |---|---|---|---|
+  | I | 1-2, scouts and a raider | a husk | 100% / 100% |
+  | II | 1-3 | 1-2 husks | 100% / 100% |
+  | III | 1-3, brutes join | 1-3, hulks join | 93% / 82% |
+  | IV | 2-3 | 2-3 | 93% / 68% |
+  | V | 2-4, raiders and brutes | 2-4 | 57% / 45% |
+  | VI | 3-4, mostly brutes | 3-4, mostly hulks | 23% / 13% (a late 23-module ship: 95% / 78%) |
+
+  The Rust stays in the Hollow until The Quiet Wreck wakes it; before that Reavers roam its country instead.
 - **Sites**: at most one per chunk (42%). The scanner (6,000m) shows a site as an unknown signal (`?` on the radar,
   the map and the screen edge) until you fly close enough to discover it:
-  - **Derelicts**: wrecks with salvage and a recovered log (16 logs, see Lore). In graveyards and Rust country from
-    tier II they're guarded by Rust.
+  - **Derelicts**: wrecks with salvage and a recovered log (16 logs, see Lore). In graveyards and the blight from
+    tier II they're guarded until found: by Reaver salvagers, or by their old crews once the Rust is awake.
   - **Wayfarer outposts**: dock to trade, repair, buy a blueprint, sell survey data, and hear rumours (they mark
     nearby sites on your map). Each is drawn uniquely from its id.
-  - **Gravity wells**: pull ships and loot in; the centre tears hulls. Crystal and Void Glass orbit them.
+  - **Gravity wells**: pull ships and loot in; the throat tears hulls. The pull is never stronger than a ship's own
+    engines (70% of its thrust at most), so turning and burning always gets you out, slowly in a heavy ship. NPCs
+    don't know that: lure them in. Crystal and Void Glass orbit them.
   - **Ion storms**: shields can't hold a charge inside, and lightning strikes.
   - **Cartographer beacons**: reveal every site within 30,000m.
   - **Rich lodes**: dense ore and crystal, and Void Glass.
 - **Void Glass**: a rare violet crystal found only in the Deep (lodes, wells, crystal fields). Sells for 30.
 - **Survey data**: charting new space, regions and sites earns survey data, worth more at higher tiers. Sell it at any
-  station (Haven or an outpost).
+  station (Haven or an outpost). It's lost if you die (MOTH's backups don't hold it), so outposts are where you bank
+  a trip. A ten-minute run out from the Drift earns about 350-2,000 cr.
 - **Star map** (M, or tap the radar): every chunk you've flown through tinted by region, region names and danger,
   sites found and signals, stations and the quest waypoint. Drag to pan, wheel or pinch to zoom.
 - The journal lists regions charted, sites found, unsold survey data, and every log recovered (reread them there).

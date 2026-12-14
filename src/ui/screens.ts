@@ -98,6 +98,7 @@ export function deadHtml(game: Game): string {
       <h1 class="neg">Ship destroyed</h1>
       <p>Your cargo spilled where you died. It's still out there if you're quick.</p>
       <p class="dim">MOTH keeps a backup of you and your ship layout. Ten percent of your credits pay for the reprint.</p>
+      ${game.surveyLost > 0 ? `<p class="neg small">The backup doesn't hold survey data: ${game.surveyLost} cr of it is gone.</p>` : ''}
       <div class="menu"><button class="btn primary" data-action="respawn">Respawn at ${esc(st?.name ?? 'Graveyard Drift')}</button></div>
     </div>`;
 }
@@ -155,7 +156,7 @@ export function journalHtml(game: Game): string {
           <h2>Blueprints</h2>
           <p class="small">${esc(blueprints)}</p>
           <h2>The Deep</h2>
-          <p class="small">${ex.regions.size} regions charted · ${found} sites found · ${Math.floor(ex.survey)} cr of survey data to sell</p>
+          <p class="small">${ex.regions.size} regions charted · ${found} sites found · ${Math.floor(ex.survey)} cr of survey data to sell (lost if you die)</p>
           ${logs ? `<h3>Recovered logs (${ex.logs.length}/${ex.logsTotal})</h3>${logs}` : '<p class="dim small">Derelicts out past the Drift still hold their logs.</p>'}
         </div>
       </div>

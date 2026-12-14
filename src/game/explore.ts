@@ -5,7 +5,9 @@ import { freeStationArt } from '../render/stationArt';
 import { LOGS, logById, nextLog } from '../story/lore';
 import { burst, explosion } from './fx';
 import type { Game } from './game';
-import { spawnShip } from './spawner';
+import { staggerWingmen } from './ai';
+import { BALANCE } from './balance';
+import { deepGroup, spawnGroup } from './spawner';
 import {
   BIOMES,
   CHUNK,
@@ -180,13 +182,14 @@ export class Explorer {
     const content = buildChunk(cx, cy, (t) => !game.unlocked.has(t));
     game.rocks.push(...content.rocks);
     game.stations.push(...content.stations);
-    // Derelicts in Rust country have kept their crews, of a sort, until someone finds them.
+    // Derelicts in the blight and the graveyards are guarded until someone finds them: by their old crews, of a
+    // sort, once the Rust is awake, and by Reaver salvagers before that.
     const site = siteIn(cx, cy);
-    if (site?.kind === 'derelict' && !this.sites.has(site.id) && (site.region.biome === 'blight' || site.region.biome === 'boneyard') && site.tier >= 2) {
-      for (let i = rng.int(1, Math.min(3, site.tier)); i > 0; i--) {
-        const s = spawnShip(game, site.tier >= 4 && i === 1 ? 'rust_hulk' : 'rust_husk', 'rust', add(site.pos, fromAngle(rng.range(0, 6.28), rng.range(250, 450))), 'husk');
-        s.roamer = true;
-      }
+    if (site?.kind === 'derelict' && this.state(site.id) !== 'known' && (site.region.biome === 'blight' || site.region.biome === 'boneyard') && site.tier >= 2) {
+      const group = deepGroup(site.tier, game.flags.rustAwake ? 1 : 0);
+      const ships = spawnGroup(game, group.templates, group.faction, site.pos, 250, 450, group.role);
+      if (group.faction === 'reavers') staggerWingmen(ships, BALANCE.wingmanWait);
+      for (const s of ships) s.roamer = true;
     }
   }
 
@@ -210,6 +213,9 @@ export class Explorer {
     if (tier > 0 && !this.charted.has(key)) {
       this.charted.add(key);
       this.survey += CHUNK_VALUE * tier;
+      if (this.charted.size === 1) {
+        game.msg('MOTH: Past the Drift. I\'m charting as we go: any station buys survey data, but my backups don\'t keep it. If we die, it dies with us.', '#8fe3ff');
+      }
     }
     const region = regionAt(p);
     if (region?.id === this.region?.id && this.region !== undefined) return;
@@ -343,11 +349,15 @@ export class Explorer {
           if (s.dead) continue;
           const d = dist(s.pos, site.pos);
           if (d > R || d < 1) continue;
-          const pull = 240 * (1 - d / R) ** 1.4 + 20;
+          // Never stronger than the ship's own engines: one that turns and burns always crawls back out (slowly, if
+          // it's heavy). One that doesn't falls in, and the throat tears hulls.
+          const pull = Math.min(240 * (1 - d / R) ** 1.4 + 20, s.stats.accel * 0.7);
           s.vel = add(s.vel, scale(norm(sub(site.pos, s.pos)), pull * dt));
           if (d < 110 && tick) {
             game.damageShip(s, 9 + site.tier * 2, null, s.pos);
             if (s.isPlayer) game.warn('well', 'MOTH: We are in the well\'s throat. Thrust out. Now.', '#ff9a5e', 4);
+          } else if (s.isPlayer && d < R * 0.5) {
+            game.warn('well-pull', 'MOTH: The well has us. Burn away from the middle and keep burning.', '#ff9a5e', 10);
           }
         }
         for (const pk of game.pickups) {

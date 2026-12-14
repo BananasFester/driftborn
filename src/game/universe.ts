@@ -50,7 +50,7 @@ export const BIOMES: Record<Biome, BiomeInfo> = {
   boneyard: { label: 'Wreck graveyard', color: '#9aa3ae', nebula: 5, sky: 0.8, nouns: ['Boneyard', 'Graves', 'Wake', 'Ossuary'], danger: 1, rust: 0.5 },
   veil: { label: 'Storm veil', color: '#e0c060', nebula: 4, sky: 1.25, nouns: ['Veil', 'Squall', 'Shroud', 'Maelstrom'], danger: 0.9, rust: 0.2 },
   quiet: { label: 'Empty dark', color: '#6a7488', nebula: 0, sky: 0.2, nouns: ['Hush', 'Deep', 'Quiet', 'Abyss'], danger: 0.35, rust: 0.3 },
-  blight: { label: 'Rust country', color: '#a9cf3a', nebula: 2, sky: 1.0, nouns: ['Blight', 'Canker', 'Rot', 'Mire'], danger: 1.3, rust: 0.9 },
+  blight: { label: 'Blighted space', color: '#a9cf3a', nebula: 2, sky: 1.0, nouns: ['Blight', 'Canker', 'Rot', 'Mire'], danger: 1.3, rust: 0.9 },
 };
 
 const ADJECTIVES = [

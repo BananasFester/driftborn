@@ -7,7 +7,9 @@
  *   sim.batch({ build: sim.BUILDS.m7, foes: ['reaver_raider', 'reaver_scout'], skill: 'poor' }, 40)
  *   sim.batch({ build: sim.BUILDS.m7Reactor, foes: 'pairs', style: 'circle' }, 60)  // random Clipping Wings packs
  *   sim.batch({ build: sim.BUILDS.m7, foes: 'pairs', packs: 2 }, 30)  // two packs meeting the player at once
+ *   sim.batch({ build: sim.BUILDS.act1, foes: 'deep', tier: 3, rust: 0.5 }, 40)  // a roaming group out in the Deep
  *   sim.damageTaken(['reaver_raider'], 'circle')                         // dps a foe lands on a pilot who never shoots
+ *   sim.voyage({ build: sim.BUILDS.act1, seconds: 600 })                 // a long run out into the Deep (see voyage)
  *
  * Pilots: `style` is how they fly (still; circle at mid range; kite, circling near the edge of blaster range;
  * charge), `skill` how well they aim (good leads fully with little scatter, poor shoots at where the target is now). Each fight starts a new game, fits the
@@ -21,8 +23,10 @@ import { BALANCE } from '../src/game/balance';
 import type { Game } from '../src/game/game';
 import type { ModuleCell, Ship } from '../src/game/ship';
 import { staggerWingmen } from '../src/game/ai';
-import { reaverPack, spawnGroup, type PackStage } from '../src/game/spawner';
+import { deepGroup, reaverPack, spawnGroup, type DeepGroup, type PackStage } from '../src/game/spawner';
 import type { TemplateId } from '../src/game/templates';
+import { SCAN_RANGE } from '../src/game/explore';
+import { tierAt } from '../src/game/universe';
 
 type Style = 'still' | 'circle' | 'kite' | 'charge';
 type Skill = 'good' | 'ok' | 'poor';
@@ -34,7 +38,10 @@ export interface FightOptions {
    * 'scouts' runs the Uninvited Guests quest setup; a pack stage draws a random pack the way the spawner does at
    * that point in the story; otherwise the templates to spawn as Reavers.
    */
-  foes: 'scouts' | PackStage | TemplateId[];
+  foes: 'scouts' | PackStage | 'deep' | TemplateId[];
+  /** For foes 'deep': the danger tier, and the chance a group is Rust (the biome's `rust`; default 0). */
+  tier?: number;
+  rust?: number;
   /** How many packs arrive at once, each staggered on its own as the spawner's are (packs that meet). Default 1. */
   packs?: number;
   /** Reaver wingmen wait their turn, as the spawner's packs do. Default true. */
@@ -62,6 +69,18 @@ export const BUILDS = {
   m7Reactor: [
     ...START, c(-1, -1, 'thruster'), c(-1, 1, 'thruster'), c(1, -1, 'blaster'),
     c(-2, 0, 'reactor'), c(1, 1, 'blaster'), c(2, 0, 'armor'), c(0, -2, 'armor'),
+  ],
+  /** The end of Act I: two blasters, the mass cannon, a shield and armor on one reactor (24 of 26 power). */
+  act1: [
+    ...START, c(-1, -1, 'thruster'), c(-1, 1, 'thruster'), c(1, -1, 'blaster'), c(1, 1, 'blaster'),
+    c(-2, 0, 'reactor'), c(0, -2, 'shield'), c(2, 0, 'cannon'), c(0, 2, 'armor'), c(2, -1, 'armor'), c(2, 1, 'armor'),
+  ],
+  /** After a while in the Deep: four blasters, two cannons, two shields and armor on three reactors (45 of 54 power). */
+  late: [
+    ...START, c(-1, -1, 'thruster'), c(-1, 1, 'thruster'), c(-2, -1, 'thruster'), c(-2, 1, 'thruster'),
+    c(1, -1, 'blaster'), c(1, 1, 'blaster'), c(2, -1, 'blaster'), c(2, 1, 'blaster'), c(2, 0, 'cannon'), c(3, 0, 'cannon'),
+    c(-2, 0, 'reactor'), c(-3, 0, 'reactor'), c(-3, 1, 'reactor'), c(0, -2, 'shield'), c(0, 2, 'shield'),
+    c(-1, -2, 'armor'), c(1, -2, 'armor'), c(2, -2, 'armor'), c(-1, 2, 'armor'), c(1, 2, 'armor'), c(2, 2, 'armor'),
   ],
 };
 
@@ -159,13 +178,16 @@ function stage(opts: FightOptions): Ship[] {
   } else {
     game.flags.reaverPressure = true;
     for (let i = 0; i < (opts.packs ?? 1); i++) {
-      const templates = typeof opts.foes === 'string' ? reaverPack(opts.foes, false) : opts.foes;
-      const ships = spawnGroup(game, templates, 'reavers', game.player.pos, 800, 950, 'raider');
+      const group: DeepGroup =
+        opts.foes === 'deep'
+          ? deepGroup(opts.tier ?? 1, opts.rust ?? 0)
+          : { faction: 'reavers', role: 'raider', templates: typeof opts.foes === 'string' ? reaverPack(opts.foes, false) : opts.foes };
+      const ships = spawnGroup(game, group.templates, group.faction, game.player.pos, 800, 950, group.role);
       for (const s of ships) {
         s.ai!.target = game.player;
         s.ai!.aggroRange = 2000;
       }
-      if (opts.staggered ?? true) staggerWingmen(ships, BALANCE.wingmanWait);
+      if (group.faction === 'reavers' && (opts.staggered ?? true)) staggerWingmen(ships, BALANCE.wingmanWait);
     }
   }
   return hostiles();
@@ -259,5 +281,158 @@ export function damageTaken(foes: TemplateId[], style: Style, seconds = 60, bala
       game.damageShip = damageShip;
     }
     return +(taken / seconds).toFixed(1);
+  });
+}
+
+export interface VoyageOptions {
+  build: ModuleCell[];
+  /** Direction to fly out from Haven, in radians. Default random. */
+  heading?: number;
+  /** Game seconds to fly. Default 600. */
+  seconds?: number;
+  skill?: Skill;
+  /** Story flags. Default: after Act I (Reavers and the Rust both out). */
+  flags?: Record<string, boolean>;
+  /** Detour to discover signals on the scanner. Default true. */
+  discover?: boolean;
+}
+
+export interface VoyageReport {
+  died: boolean;
+  /** Game seconds flown. */
+  time: number;
+  /** How far from Haven the ship got, and the danger tier there. */
+  dist: number;
+  tier: number;
+  /** Ships destroyed or driven off, by faction. */
+  kills: Record<string, number>;
+  /** Hostile ships that came for the player. */
+  engaged: number;
+  /** Damage taken, by source (a faction, or well, storm, collision). */
+  damage: Record<string, number>;
+  /** Lowest hull, as a share of max, and modules missing at the end. */
+  lowest: number;
+  lost: number;
+  found: Record<string, number>;
+  regions: number;
+  logs: number;
+  /** Survey data earned (the most held at once: it's lost on death). */
+  survey: number;
+  /** Most ships and rocks in the world at once, and the update's cost in ms (average and worst). */
+  peakShips: number;
+  peakRocks: number;
+  msAvg: number;
+  msMax: number;
+}
+
+/**
+ * A long run out into the Deep: the pilot flies a heading from the Drift's edge, detours to discover the signals
+ * its scanner picks up, keeps out of gravity-well throats and fights whatever comes for it, circling at mid range.
+ * Headless, like the fights. Afterwards the game goes back to the title screen.
+ *
+ *   sim.voyage({ build: sim.BUILDS.act1, seconds: 600 })
+ */
+export function voyage(opts: VoyageOptions): VoyageReport {
+  return withBalance(undefined, () => {
+    game.newGame();
+    skipDialogue();
+    const p = game.player;
+    p.setModules(opts.build);
+    p.setHealth(1);
+    Object.assign(game.flags, opts.flags ?? { reaverPressure: true, rustAwake: true });
+    const heading = opts.heading ?? Math.random() * Math.PI * 2;
+    p.pos = { x: Math.cos(heading) * 7000, y: Math.sin(heading) * 7000 };
+    p.vel = { x: 0, y: 0 };
+    game.camera.pos = { ...p.pos };
+
+    const report: VoyageReport = {
+      died: false, time: 0, dist: 0, tier: 0, kills: {}, engaged: 0, damage: {}, lowest: 1, lost: 0,
+      found: {}, regions: 0, logs: 0, survey: 0, peakShips: 0, peakRocks: 0, msAvg: 0, msMax: 0,
+    };
+    const engaged = new Set<Ship>();
+    const off = game.bus.on((e) => {
+      if (e.type === 'killed' && e.byPlayer) report.kills[e.faction] = (report.kills[e.faction] ?? 0) + 1;
+    });
+    const inSite = (kind: string, share: number) =>
+      game.explore.active.some((s) => s.kind === kind && Math.hypot(s.pos.x - p.pos.x, s.pos.y - p.pos.y) < s.radius * share);
+    const damageShip = game.damageShip;
+    game.damageShip = function (this: Game, ship, amount, from, ...rest) {
+      if (ship.isPlayer) {
+        const src = from ? from.faction : inSite('well', 1) ? 'well' : inSite('storm', 1) ? 'storm' : 'collision';
+        report.damage[src] = Math.round((report.damage[src] ?? 0) + amount);
+      }
+      damageShip.call(this, ship, amount, from, ...rest);
+    };
+
+    const fightPilot = makePilot('circle', opts.skill ?? 'ok');
+    const out = { x: Math.cos(heading), y: Math.sin(heading) };
+    pilot = (dt) => {
+      // Fight anything that's coming for us.
+      const threat = hostiles().some((s) => {
+        if (s.ai?.fleeing || s.ai?.holdFor) return false;
+        const d = Math.hypot(s.pos.x - p.pos.x, s.pos.y - p.pos.y);
+        if (s.ai?.target === p) engaged.add(s);
+        return d < 900 || (s.ai?.target === p && d < 1400);
+      });
+      if (threat) return fightPilot(dt);
+      p.control.thrust = 0;
+      p.control.turn = 0;
+      // Out of a well's throat first.
+      const well = game.explore.active.find((s) => s.kind === 'well' && Math.hypot(s.pos.x - p.pos.x, s.pos.y - p.pos.y) < s.radius * 0.7);
+      if (well) return steer(p, Math.atan2(p.pos.y - well.pos.y, p.pos.x - well.pos.x), 1);
+      // The nearest signal, or on along the heading.
+      let goal = { x: p.pos.x + out.x * 3000, y: p.pos.y + out.y * 3000 };
+      if (opts.discover ?? true) {
+        let bd = Infinity;
+        for (const { site, state } of game.explore.marked()) {
+          if (state !== 'signal') continue;
+          const d = Math.hypot(site.pos.x - p.pos.x, site.pos.y - p.pos.y);
+          // Wells are found from their rim, not their middle.
+          const aim = site.kind === 'well' ? { x: site.pos.x - (site.pos.x - p.pos.x) / d * site.radius * 0.8, y: site.pos.y - (site.pos.y - p.pos.y) / d * site.radius * 0.8 } : site.pos;
+          if (d < bd && d < SCAN_RANGE) {
+            bd = d;
+            goal = aim;
+          }
+        }
+      }
+      steer(p, Math.atan2(goal.y - p.pos.y, goal.x - p.pos.x), 1);
+    };
+
+    const limit = opts.seconds ?? 600;
+    let total = 0;
+    let frames = 0;
+    let lowest = p.hull;
+    const start = game.time;
+    try {
+      while (game.time - start < limit && !p.dead) {
+        const t0 = performance.now();
+        raw.update(1 / 60);
+        const ms = performance.now() - t0;
+        total += ms;
+        report.msMax = Math.max(report.msMax, ms);
+        frames++;
+        if (frames % 30 === 0) skipDialogue();
+        lowest = Math.min(lowest, p.hull);
+        report.peakShips = Math.max(report.peakShips, game.ships.length);
+        report.peakRocks = Math.max(report.peakRocks, game.rocks.length);
+        report.survey = Math.max(report.survey, Math.round(game.explore.survey));
+        report.dist = Math.max(report.dist, Math.round(Math.hypot(p.pos.x, p.pos.y)));
+      }
+    } finally {
+      game.damageShip = damageShip;
+      off();
+    }
+    report.died = p.dead;
+    report.time = Math.round(game.time - start);
+    report.tier = tierAt(p.pos);
+    report.engaged = engaged.size;
+    report.lowest = +(lowest / p.stats.maxHull).toFixed(2);
+    report.lost = p.missing.length;
+    for (const { site, state } of game.explore.marked()) if (state === 'known') report.found[site.kind] = (report.found[site.kind] ?? 0) + 1;
+    report.regions = game.explore.regions.size;
+    report.logs = game.explore.logs.length;
+    report.msAvg = +(total / frames).toFixed(3);
+    report.msMax = +report.msMax.toFixed(1);
+    return report;
   });
 }
