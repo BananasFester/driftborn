@@ -1,0 +1,15 @@
+{
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "seconds": 60,
+  "sections": [
+    { "id": "open", "start": 0, "end": 7.272727, "music": { "piece": "title", "bars": [0, 2] } },
+    { "id": "salvage", "start": 7.272727, "end": 14.545455, "music": { "piece": "title", "bars": [2, 4] } },
+    { "id": "build", "start": 14.545455, "end": 21.402598, "music": { "piece": "combat", "bars": [0, 4] } },
+    { "id": "fight", "start": 21.402598, "end": 35.116884, "music": { "piece": "combat", "bars": [4, 12] } },
+    { "id": "deep", "start": 35.116884, "end": 49.662338, "music": { "piece": "title", "bars": [28, 32] } },
+    { "id": "rust", "start": 49.662338, "end": 54.106782, "music": { "piece": "hollow", "bars": [12, 13] } },
+    { "id": "logo", "start": 54.106782, "end": 60, "music": { "piece": "title", "bars": [35, null] } }
+  ]
+}

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Driftborn trailer</title>
+    <!--
+      Dev only. The game with a hand-cranked clock and the trailer's director (director.ts).
+      tools/trailer/record.mjs renders it to video; open /tools/trailer/?play to watch the cut live (no sound),
+      or ?play&from=642 to start at a frame.
+    -->
+    <script>
+      // Time moves only when the director turns the crank: every frame is drawn at an exact moment however long it
+      // takes, and the game's own loop (main.ts) runs once per turn. Randomness is seeded, so a shot comes out the
+      // same on every render.
+      (() => {
+        let now = 0;
+        let queue = [];
+        const realRaf = window.requestAnimationFrame.bind(window);
+        performance.now = () => now;
+        window.requestAnimationFrame = (cb) => {
+          queue.push(cb);
+          return queue.length;
+        };
+        window.cancelAnimationFrame = () => {};
+        window.__clock = {
+          realRaf,
+          get now() {
+            return now;
+          },
+          tick(ms) {
+            now += ms;
+            const due = queue;
+            queue = [];
+            for (const cb of due) cb(now);
+          },
+        };
+        let s = 0x2f6b1d;
+        window.__reseed = (seed) => {
+          s = seed | 0;
+        };
+        Math.random = () => {
+          s = (s + 0x6d2b79f5) | 0;
+          let t = Math.imul(s ^ (s >>> 15), 1 | s);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      })();
+    </script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+        overflow: hidden;
+      }
+      /* The trailer is the canvas alone: titles are drawn on it, the game's DOM interface stays out of shot. */
+      #ui {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="ui">
+      <div id="hud" class="hidden"></div>
+      <div id="overlay"></div>
+      <div id="dialogue" class="hidden"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./director.ts"></script>
+  </body>
+</html>

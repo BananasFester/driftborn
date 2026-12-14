@@ -17,6 +17,12 @@ Design, story and roadmap live in `docs/DESIGN.md`. Keep it updated when adding 
   For the Deep: `foes: 'deep', tier: 4, rust: 0.5` rolls a roaming group the way the spawner does, and
   `sim.voyage({ build: sim.BUILDS.act1, seconds: 600 })` flies a long run out (discoveries, fights, deaths by cause).
 
+- `node tools/trailer/record.mjs all` (dev server on port 5199, Chrome): renders the 60 s trailer from live gameplay to
+  `tools/trailer/out/driftborn-trailer.mp4` (gitignored), H.264 + AAC, with no ffmpeg needed. Shots live in
+  `tools/trailer/director.ts`, the music edit in `cut.json` (whole bars of the score), the soundtrack in `mix.py` (the
+  `.audio` venv). `record.mjs stills 0 640 …` renders preview frames in seconds; `/tools/trailer/?play` plays the cut
+  live, silently. Footage relies on `game.cinematic` (no labels or overlays) and `ART_BUDGET` (no stand-in rocks).
+
 In dev, `window.game` exposes the `Game` instance for console poking (for example `game.cargo.scrap = 500`),
 `window.audio` the sound system (`audio.debug()` for its state, `audio.level()` for the output level in dBFS), and
 `window.balance` the difficulty knobs from `game/balance.ts`, live (for example `balance.npcFireRate = 0.5`).

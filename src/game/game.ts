@@ -79,6 +79,8 @@ export class Game {
   private deathTimer = 0;
   /** Unsold survey data lost in the last death, in credits (for the death screen). */
   surveyLost = 0;
+  /** Footage mode (tools/trailer): no markers, labels, floating numbers or touch controls over the world. */
+  cinematic = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;

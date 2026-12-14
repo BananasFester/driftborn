@@ -32,10 +32,12 @@ const CACHE_MAX = coarse ? 150 : 400;
  * prefetchRocks spends spare frames on rocks just off screen, so stand-ins are rarely seen.
  */
 let budget = 0;
+/** New sprites allowed per frame. Footage (tools/trailer) lifts it, so no stand-in is ever filmed. */
+export const ART_BUDGET = { perFrame: 1 };
 
 /** Called once per rendered frame. */
 export function artFrame(): void {
-  budget = 1;
+  budget = ART_BUDGET.perFrame;
 }
 
 function rockSprite(rock: Rock, force = false): RockSprite | null {

@@ -90,6 +90,7 @@ export function render(game: Game, dt: number): void {
     if (!onScreen(st.pos.x, st.pos.y, st.radius * 1.5 + 200)) continue;
     const color = FACTIONS[st.faction].color;
     drawStationArt(ctx, st, color, time);
+    if (game.cinematic) continue;
     ctx.fillStyle = color;
     ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(st.name, st.pos.x, st.pos.y + st.radius * 1.5 + 18);
@@ -115,6 +116,7 @@ export function render(game: Game, dt: number): void {
     drawShip(ctx, game, s);
   }
   for (const s of game.ships) {
+    if (game.cinematic) break;
     if (s.dead || s.isPlayer || dist(s.pos, player.pos) > 900 || !onScreen(s.pos.x, s.pos.y, s.stats.radius + 60)) continue;
     const color = FACTIONS[s.faction].color;
     const w = 44;
@@ -234,7 +236,7 @@ export function render(game: Game, dt: number): void {
 
   // Floating text
   ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
-  for (const t of game.texts) {
+  for (const t of game.cinematic ? [] : game.texts) {
     ctx.globalAlpha = Math.min(1, t.life / (t.maxLife * 0.5));
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     ctx.fillText(t.text, t.pos.x + 1, t.pos.y + 1);
@@ -246,7 +248,7 @@ export function render(game: Game, dt: number): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawMotes(ctx, camera);
   drawVignette(ctx, camera.w, camera.h);
-  drawScreenOverlay(game);
+  if (!game.cinematic) drawScreenOverlay(game);
 }
 
 function drawShip(ctx: CanvasRenderingContext2D, game: Game, s: Ship): void {
