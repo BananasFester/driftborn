@@ -194,9 +194,10 @@ async function stills(frames) {
     const to = Math.max(...frames) + 1;
     await c.evaluate(`void trailer.run(${JSON.stringify({ from, to, stills: frames })})`);
     await follow(c, to - from);
-    const got = await c.evaluate('trailer.stills()');
     mkdirSync(join(OUT, 'stills'), { recursive: true });
-    for (const [f, url] of Object.entries(got)) {
+    // One at a time: a few dozen 1080p PNGs at once is more than one DevTools message carries.
+    for (const f of await c.evaluate('Object.keys(trailer.stills())')) {
+      const url = await c.evaluate(`trailer.stills()[${f}]`);
       const file = join(OUT, 'stills', `f${String(f).padStart(4, '0')}.png`);
       writeFileSync(file, Buffer.from(url.split(',')[1], 'base64'));
       console.log('  ' + file);

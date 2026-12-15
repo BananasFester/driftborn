@@ -9,16 +9,20 @@
  */
 import cut from './cut.json';
 import { audio } from '../../src/audio/audio';
-import { add, angleTo, clamp, dist, fromAngle, lerp, sub, wrapAngle, type Vec } from '../../src/core/vec';
+import { add, angleTo, clamp, dist, fromAngle, lerp, wrapAngle, type Vec } from '../../src/core/vec';
 import { rng } from '../../src/core/rng';
 import { burst, explosion, flash, smoke } from '../../src/game/fx';
+import type { AIRole } from '../../src/game/ai';
+import type { Projectile } from '../../src/game/entities';
 import type { Game } from '../../src/game/game';
-import { MODULES } from '../../src/game/modules';
-import type { ModuleCell, Ship } from '../../src/game/ship';
+import { MODULES, rarityColor } from '../../src/game/modules';
+import type { ModuleCell, PlacedModule, Ship } from '../../src/game/ship';
 import { spawnShip } from '../../src/game/spawner';
 import type { TemplateId } from '../../src/game/templates';
+import type { FactionId, ModuleType } from '../../src/game/types';
+import { GLOWS, HULL_PAINTS, type Livery } from '../../src/render/livery';
 import { ART_BUDGET } from '../../src/render/rockArt';
-import { BIOMES, SITE_INFO, regionAt, siteById, type Site } from '../../src/game/universe';
+import { BIOMES, SITE_INFO, regionAt, siteById, sitesNear, type Site } from '../../src/game/universe';
 
 // ------------------------------------------------------------------------------------------------ the clock
 
@@ -42,7 +46,6 @@ const frameAt = (seconds: number) => Math.round(seconds * FPS);
 /** Bar lengths in seconds (cut.json's pieces are 66 and 140 BPM in 4/4). */
 const TITLE_BAR = (60 / 66) * 4;
 const COMBAT_BAR = (60 / 140) * 4;
-const sectionStart = (id: string) => cut.sections.find((s) => s.id === id)!.start;
 
 // ------------------------------------------------------------------------------------------------ game access
 
@@ -51,7 +54,7 @@ let game: Game;
 interface GameInternals {
   update(dt: number): void;
   controlPlayer(dt: number): void;
-  fire(at: Vec): void;
+  fire(at: Vec, direct?: Vec): void;
   playerMine(dt: number, aim: Vec): void;
   mineHit: boolean;
   spawner: { update(dt: number): void };
@@ -73,23 +76,35 @@ let logging = false;
 
 const C = (x: number, y: number, type: ModuleCell['type']): ModuleCell => ({ x, y, type });
 const START: ModuleCell[] = [C(0, 0, 'core'), C(1, 0, 'miner'), C(-1, 0, 'cargo'), C(0, -1, 'hull'), C(0, 1, 'hull')];
-/** What the build montage adds to the starting hull, a beat at a time: the "late" ship of tools/fightsim.ts. */
+/**
+ * What the build montage adds to the starting hull, a beat at a time: the "late" frame of tools/fightsim.ts fitted
+ * with finds from the Deep (a lance, a Cartographer prism, a gauss driver, a swarm rack, point defense), 65 of 68 power.
+ */
 const BUILD_STEPS: ModuleCell[][] = [
   [C(-1, -1, 'thruster'), C(-1, 1, 'thruster')],
-  [C(1, -1, 'blaster'), C(1, 1, 'blaster')],
   [C(-2, 0, 'reactor')],
+  [C(1, -1, 'lance')],
+  [C(1, 1, 'prism')],
   [C(0, -2, 'shield'), C(0, 2, 'shield')],
-  [C(2, 0, 'cannon')],
-  [C(-2, -1, 'thruster'), C(-2, 1, 'thruster')],
-  [C(-3, 0, 'reactor')],
-  [C(2, -1, 'blaster'), C(2, 1, 'blaster')],
-  [C(3, 0, 'cannon')],
-  [C(-3, 1, 'reactor')],
-  [C(-1, -2, 'armor'), C(-1, 2, 'armor')],
-  [C(1, -2, 'armor'), C(1, 2, 'armor')],
-  [C(2, -2, 'armor'), C(2, 2, 'armor')],
+  [C(2, 0, 'gauss')],
+  [C(-2, -1, 'thruster'), C(-2, 1, 'thruster'), C(-3, 0, 'reactor')],
+  [C(2, -1, 'blaster'), C(2, 1, 'swarm')],
+  [C(-3, -1, 'reactor'), C(-3, 1, 'reactor')],
+  [C(-1, -2, 'pointdef'), C(-1, 2, 'pointdef'), C(1, -2, 'armor'), C(1, 2, 'armor')],
+  [C(2, -2, 'armor'), C(2, 2, 'armor'), C(3, 0, 'armor')],
 ];
-const WARSHIP: ModuleCell[] = [...START, ...BUILD_STEPS.flat()];
+/** The montage ends in the yard: these three refitted to Mk III, then the paint. */
+const REFITS: ModuleCell[] = [C(1, -1, 'lance'), C(1, 1, 'prism'), C(2, 0, 'gauss')];
+const refitted = (c: ModuleCell): ModuleCell => (REFITS.some((r) => r.x === c.x && r.y === c.y) ? { ...c, mk: 3 } : c);
+const WARSHIP: ModuleCell[] = [...START, ...BUILD_STEPS.flat()].map(refitted);
+/** The paint the ship comes out of the yard in (the game starts in ember with cyan lights). */
+const PAINT: Livery = { hull: 'cobalt', glow: 'ice', stripe: 'hazard' };
+
+/** The finished ship, refitted and painted. */
+function outfit(p: Ship): void {
+  p.setModules(WARSHIP);
+  game.setLivery({ ...PAINT });
+}
 
 const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const span = (t: number, a: number, b: number) => clamp((t - a) / (b - a), 0, 1);
@@ -115,13 +130,30 @@ function place(p: Ship, at: Vec, angle: number, vel: Vec = { x: 0, y: 0 }): void
   game.camera.pos = { ...at };
 }
 
-function foe(template: TemplateId, faction: 'reavers' | 'rust', at: Vec, angle: number): Ship {
-  const s = spawnShip(game, template, faction, at, faction === 'rust' ? 'husk' : 'raider');
+function foe(template: TemplateId, faction: FactionId, at: Vec, angle: number): Ship {
+  const role: AIRole = faction === 'rust' ? 'husk' : faction === 'cartographers' ? 'sentinel' : 'raider';
+  const s = spawnShip(game, template, faction, at, role);
   s.angle = angle;
   s.ai!.target = game.player;
   s.ai!.aggroRange = 2400;
   s.ai!.holdFor = null;
   return s;
+}
+
+/** A weapon held for `secs` without firing (its turret reads as a second past its last shot: no recoil). */
+function hold(m: PlacedModule, secs: number): void {
+  m.cooldown = secs;
+  m.fired = secs + 1;
+}
+
+/** Hold a ship's weapons of a type for `secs` of game time (0: ready now). */
+function cool(s: Ship, types: ModuleType[], secs: number): void {
+  for (const m of s.modules) if (types.includes(m.type)) hold(m, secs);
+}
+
+/** The player's weapons other than these hold their fire (for a shot about one weapon). */
+function only(types: ModuleType[]): void {
+  for (const m of game.player.modules) if (MODULES[m.type].weapon && !types.includes(m.type) && m.cooldown < 1) hold(m, 1);
 }
 
 function steer(s: Ship, angle: number, thrust: number): void {
@@ -130,11 +162,12 @@ function steer(s: Ship, angle: number, thrust: number): void {
   s.control.thrust = Math.abs(diff) < 0.8 ? thrust : thrust * 0.2;
 }
 
-function fireAt(at: Vec): void {
+/** Fire: guns at `at`, beams and missiles at `direct` (the target itself, as the game's aim assist does). */
+function fireAt(at: Vec, direct: Vec = at): void {
   const p = game.player;
   p.aim = at;
   p.aimAt = game.time;
-  inner().fire(at);
+  inner().fire(at, direct);
 }
 
 /** Where to shoot to hit a ship moving the way it is now (a sharp-eyed pilot). */
@@ -190,6 +223,32 @@ function weld(cells: ModuleCell[]): void {
     burst(game, at, '#ffd9a0', 10, 140, 0.45, 2);
   }
   audio.sfx('build_place');
+}
+
+/** Weld sparks on the modules being refitted (the refit sound's crackling weld). */
+function sparks(cells: ModuleCell[]): void {
+  const p = game.player;
+  for (const c of cells) {
+    const at = add(p.moduleWorldPos(c), fromAngle(Math.random() * Math.PI * 2, 4));
+    burst(game, at, '#fff1c8', 14, 220, 0.45, 2.6);
+    flash(game, at, '#ffe6a8', 40, 0.09);
+  }
+}
+
+/** Out of the yard: the refits lock in and the new paint goes on, with a flash down the hull in the new lights. */
+function unveil(): void {
+  const p = game.player;
+  for (const c of REFITS) p.refit(c.x, c.y, 3);
+  game.setLivery({ ...PAINT });
+  const trim = GLOWS[PAINT.glow].trim;
+  const paint = HULL_PAINTS[PAINT.hull].paint;
+  for (const m of p.modules) {
+    const at = p.moduleWorldPos(m);
+    flash(game, at, trim, 18, 0.2);
+    burst(game, at, paint, 4, 90, 0.5, 2);
+  }
+  flash(game, p.pos, '#ffffff', 100, 0.16);
+  for (const c of REFITS) burst(game, p.moduleWorldPos(c), trim, 12, 160, 0.5, 2);
 }
 
 // ------------------------------------------------------------------------------------------------ titles
@@ -296,6 +355,51 @@ function caption(label: string, name: string, detail: string, color: string, t: 
   ctx.letterSpacing = `${24 * K * 0.12}px`;
   ctx.fillStyle = 'rgba(220,230,240,0.8)';
   ctx.fillText(detail, x, H - 124 * K);
+  ctx.restore();
+}
+
+/**
+ * Finds as they go on, lower left in the caption's style: a heading, then a name a line in its rarity's colour,
+ * each sliding in at its own time, and its refit level from `mkAt`.
+ */
+function feed(heading: string, items: { type: ModuleType; t: number; mk?: number }[], mkAt: number, t: number, t1: number): void {
+  const a = fade(t, items[0].t, t1, 0.25, 0.35);
+  if (a <= 0) return;
+  const { height: H } = ctx.canvas;
+  const x0 = 110 * K;
+  const line = 50 * K;
+  const top = H - 128 * K - (items.length - 1) * line;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.shadowColor = 'rgba(0,0,0,0.95)';
+  ctx.shadowBlur = 12 * K;
+  ctx.globalAlpha = a;
+  ctx.font = `600 ${18 * K}px ${FONT}`;
+  ctx.letterSpacing = `${18 * K * 0.4}px`;
+  ctx.fillStyle = 'rgba(220,230,240,0.75)';
+  ctx.fillText(heading.toUpperCase(), x0, top - 52 * K);
+  items.forEach((it, i) => {
+    const k = ease(span(t, it.t, it.t + 0.4));
+    if (k <= 0) return;
+    const x = x0 + 24 * K * (1 - k);
+    const y = top + i * line;
+    const color = rarityColor(it.type);
+    ctx.globalAlpha = a * k;
+    ctx.fillStyle = color;
+    ctx.fillRect(x0 - 22 * K, y - 30 * K, 3 * K, 36 * K);
+    ctx.font = `300 ${38 * K}px ${FONT}`;
+    ctx.letterSpacing = `${38 * K * 0.04}px`;
+    ctx.fillText(MODULES[it.type].name, x, y);
+    if (it.mk && t >= mkAt) {
+      const w = ctx.measureText(MODULES[it.type].name).width;
+      ctx.globalAlpha = a * ease(span(t, mkAt, mkAt + 0.3));
+      ctx.font = `600 ${20 * K}px ${FONT}`;
+      ctx.letterSpacing = `${20 * K * 0.3}px`;
+      ctx.fillStyle = '#eef6ff';
+      ctx.fillText(`MK ${'I'.repeat(it.mk)}`, x + w + 20 * K, y - 4 * K);
+    }
+  });
   ctx.restore();
 }
 
@@ -467,7 +571,19 @@ shots.push(
   ),
 );
 
-// 3. Build: the starting hull becomes a warship, a module or two on every beat of the drums.
+// 3. Build: the starting hull becomes a warship, a module or two on every beat of the drums, with rare finds from the
+// Deep; then the yard refits three of them to Mk III and repaints her, the refit's locking clunk on the 14th beat.
+const BEAT = COMBAT_BAR / 4;
+const beatFrame = (k: number) => SEC.build.from + frameAt(k * BEAT) + 1;
+/** The refit sound's clunk is 0.95 s in (audio/render_sfx.py), its weld from 0.3 s. */
+const UNVEIL = 13 * BEAT;
+const REFIT_AT = UNVEIL - 0.95;
+const stepOf = (type: ModuleType) => BUILD_STEPS.findIndex((cells) => cells.some((c) => c.type === type));
+const FINDS = (['lance', 'prism', 'gauss', 'swarm'] as ModuleType[]).map((type) => ({
+  type,
+  t: stepOf(type) * BEAT,
+  mk: REFITS.some((c) => c.type === type) ? 3 : undefined,
+}));
 shots.push({
   id: 'build',
   ...SEC.build,
@@ -489,37 +605,63 @@ shots.push({
     const haven = game.stations.find((st) => st.id === 'haven')!;
     look({ x: lerp(p.pos.x, haven.pos.x, 0.3), y: lerp(p.pos.y, haven.pos.y, 0.3) + 10 }, lerp(3.0, 2.3, ease(span(t, 0.2, 6.4))));
   },
-  overlay: (t) => card('BUILD', t, 0, 1.45),
-  cues: BUILD_STEPS.map((cells, k) => [SEC.build.from + frameAt(k * (COMBAT_BAR / 4)) + 1, () => weld(cells)] as [number, () => void]),
+  overlay(t) {
+    card('BUILD', t, 0, 1.45);
+    feed('Rare blueprints', FINDS, UNVEIL, t, (SEC.build.to - SEC.build.from) / FPS);
+  },
+  cues: [
+    ...BUILD_STEPS.map((cells, k) => [beatFrame(k), () => weld(cells)] as [number, () => void]),
+    [SEC.build.from + frameAt(REFIT_AT), () => audio.sfx('refit')],
+    ...[0.3, 0.42, 0.55, 0.68].map((s) => [SEC.build.from + frameAt(REFIT_AT + s), () => sparks(REFITS)] as [number, () => void]),
+    [SEC.build.from + frameAt(UNVEIL), unveil],
+  ],
 });
 
-// 4. Fight: four two-bar cuts against a Reaver pack.
+// 4. Fight: four two-bar cuts against the Deep's Reavers, a new weapon to the fore in each: a swarm salvo into a pack,
+// the lance sweeping onto a Marauder, point defense against Stinger missiles, and a gauss slug through a Warlord.
 const fightBar = (k: number) => SEC.fight.from + Math.round(k * COMBAT_BAR * FPS);
 function warship(seed: number, at: Vec, angle: number, health = 1): Ship {
   const p = fresh(seed);
-  p.setModules(WARSHIP);
+  outfit(p);
   p.setHealth(health);
   place(p, at, angle);
   return p;
 }
-/** Circle the nearest foe at mid range and shoot it: the fight simulator's pilot with a good eye. */
-function duel(orbit: number, range = 330): (t: number, dt: number) => void {
-  return () => {
-    const p = game.player;
-    const f = target && !target.dead ? target : nearestFoe();
-    if (!f) {
-      p.control.thrust = 0;
-      return;
-    }
-    const d = dist(f.pos, p.pos);
-    const to = angleTo(p.pos, f.pos);
-    if (d > range + 160) steer(p, to, 1);
-    else if (d < range - 120) steer(p, to + orbit * Math.PI * 0.7, 1);
-    else steer(p, to + orbit * Math.PI * 0.5, 0.75);
-    if (d < 700) fireAt(lead(f));
-  };
+/**
+ * Circle the nearest foe (or the shot's target) at mid range and shoot it: the fight simulator's pilot with a good
+ * eye. Guns lead it; beams and missiles go at it, or at `direct` if given.
+ */
+function fly(orbit: number, range: number, direct?: (f: Ship) => Vec): void {
+  const p = game.player;
+  const f = target && !target.dead ? target : nearestFoe();
+  if (!f) {
+    p.control.thrust = 0;
+    return;
+  }
+  const d = dist(f.pos, p.pos);
+  const to = angleTo(p.pos, f.pos);
+  if (d > range + 160) steer(p, to, 1);
+  else if (d < range - 120) steer(p, to + orbit * Math.PI * 0.7, 1);
+  else steer(p, to + orbit * Math.PI * 0.5, 0.75);
+  if (d < 760) fireAt(lead(f), direct ? direct(f) : f.pos);
 }
+const duel = (orbit: number, range = 330) => () => fly(orbit, range);
 const belt = { x: 3350, y: 1500 };
+/** Take out the rocks near the line from a to b (a clear line of fire for the shot). */
+function clearLine(a: Vec, b: Vec, margin: number): void {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy || 1;
+  game.rocks = game.rocks.filter((r) => {
+    const t = clamp(((r.pos.x - a.x) * dx + (r.pos.y - a.y) * dy) / l2, 0, 1);
+    return dist(r.pos, { x: a.x + dx * t, y: a.y + dy * t }) > r.radius + margin;
+  });
+}
+/** Where the beacon's picket holds until it wakes. */
+let picket: Vec[] = [];
+/** The kill shot's gauss slug once it's out, and the Warlord's modules (a slug that has struck three of them kills). */
+let slug: Projectile | null = null;
+let marked = new Set<PlacedModule>();
 shots.push(
   {
     id: 'fight-pack',
@@ -527,60 +669,100 @@ shots.push(
     to: fightBar(2),
     preroll: 1.6,
     setup() {
-      warship(21, belt, 0);
+      const p = warship(21, belt, 0);
+      // The swarm rack's salvo goes out on screen, under the title, through clear air: the ship's blasters and the
+      // Marauder's flak (which tears missiles apart) open up once it has landed.
+      cool(p, ['swarm'], 99);
+      cool(p, ['blaster'], 1.6 + 1.2);
       target = null;
+      const marauder = foe('reaver_marauder', 'reavers', add(belt, { x: 600, y: -60 }), Math.PI);
+      cool(marauder, ['flak'], 1.6 + 1.3);
       extra = [
-        foe('reaver_brute', 'reavers', add(belt, { x: 620, y: -60 }), Math.PI),
-        foe('reaver_raider', 'reavers', add(belt, { x: 560, y: 180 }), Math.PI),
-        foe('reaver_raider', 'reavers', add(belt, { x: 700, y: -260 }), Math.PI),
-        foe('reaver_scout', 'reavers', add(belt, { x: 470, y: 320 }), Math.PI),
+        marauder,
+        foe('reaver_lancer', 'reavers', add(belt, { x: 560, y: 190 }), Math.PI),
+        foe('reaver_raider', 'reavers', add(belt, { x: 720, y: -250 }), Math.PI),
+        foe('reaver_stinger', 'reavers', add(belt, { x: 880, y: 140 }), Math.PI),
       ];
     },
-    pilot: duel(1, 360),
-    camera() {
+    pilot: duel(1, 380),
+    camera(t) {
+      // Tight on the ship as the salvo goes out, then back to show the whole pack as it hits.
       const p = game.player;
       const f = nearestFoe();
-      const mid = f ? { x: lerp(p.pos.x, f.pos.x, 0.38), y: lerp(p.pos.y, f.pos.y, 0.38) } : p.pos;
-      look(mid, 1.5);
+      const k = ease(span(t, 0.75, 2.1));
+      const toward = lerp(0.12, 0.38, k);
+      const mid = f ? { x: lerp(p.pos.x, f.pos.x, toward), y: lerp(p.pos.y, f.pos.y, toward) } : p.pos;
+      look(mid, lerp(2.2, 1.45, k));
     },
     overlay: (t) => card('FIGHT', t, 0, 1.4),
+    cues: [[SEC.fight.from + frameAt(0.5), () => cool(game.player, ['swarm'], 0)]],
   },
   {
-    id: 'fight-brute',
+    id: 'fight-beam',
     from: fightBar(2),
     to: fightBar(4),
     preroll: 0.5,
     setup() {
-      warship(33, belt, 0.2);
-      target = foe('reaver_brute', 'reavers', add(belt, { x: 390, y: 40 }), Math.PI);
-      target.setHealth(0.6);
-      extra = [foe('reaver_raider', 'reavers', add(belt, { x: 520, y: 300 }), Math.PI)];
+      const p = warship(33, belt, 0.2);
+      // The lance opens up just after the cut and has the frame to itself for a moment.
+      cool(p, ['lance'], 0.5 + 0.25);
+      cool(p, ['prism', 'gauss', 'swarm', 'blaster'], 0.5 + 0.95);
+      target = foe('reaver_marauder', 'reavers', add(belt, { x: 360, y: 40 }), Math.PI);
+      target.setHealth(0.8);
+      extra = [foe('reaver_lancer', 'reavers', add(belt, { x: 500, y: 300 }), Math.PI)];
     },
-    pilot: duel(-1, 300),
+    pilot() {
+      // Each lance pulse opens off to one side of the Marauder and sweeps onto it.
+      const lance = game.player.modules.find((m) => m.type === 'lance');
+      const opening = !!lance && lance.cooldown <= 0 && !lance.pulse;
+      fly(-1, 300, opening ? (f) => add(f.pos, fromAngle(angleTo(game.player.pos, f.pos) + Math.PI / 2, 95)) : undefined);
+    },
     camera(t) {
       const p = game.player;
       const f = target!.dead ? p : target!;
-      look({ x: lerp(f.pos.x, p.pos.x, 0.22), y: lerp(f.pos.y, p.pos.y, 0.22) }, lerp(2.15, 2.45, ease(t / 3.4)));
+      look({ x: lerp(f.pos.x, p.pos.x, 0.3), y: lerp(f.pos.y, p.pos.y, 0.3) }, lerp(2.05, 2.35, ease(t / 3.4)));
     },
   },
   {
-    id: 'fight-hit',
+    // The ship trades blows with a Raider while two Stingers stand off and lob salvos at it; point defense takes
+    // the missiles down as they come in.
+    id: 'fight-pd',
     from: fightBar(4),
     to: fightBar(6),
-    preroll: 0.4,
+    preroll: 0.6,
     setup() {
-      const p = warship(47, belt, -0.3, 0.45);
-      p.shield = p.stats.maxShield * 0.15;
-      target = null;
-      extra = [
-        foe('reaver_raider', 'reavers', add(belt, { x: 330, y: -150 }), Math.PI * 0.9),
-        foe('reaver_raider', 'reavers', add(belt, { x: 300, y: 220 }), -Math.PI * 0.9),
-        foe('reaver_brute', 'reavers', add(belt, { x: -320, y: 120 }), 0),
-      ];
+      const p = warship(47, belt, 2.6, 0.75);
+      p.shield = p.stats.maxShield * 0.6;
+      // Its own missiles and the gauss hold: the frame belongs to the incoming salvos, and the Raider lasts.
+      cool(p, ['swarm', 'gauss'], 99);
+      target = foe('reaver_raider', 'reavers', add(belt, { x: -330, y: 120 }), -0.3);
+      const a = foe('reaver_stinger', 'reavers', add(belt, { x: 580, y: -190 }), Math.PI * 0.8);
+      const b = foe('reaver_stinger', 'reavers', add(belt, { x: 620, y: 170 }), -Math.PI * 0.8);
+      // Nothing in the way of the salvos: they'd burst on the first rock instead of reaching point defense.
+      clearLine(a.pos, p.pos, 130);
+      clearLine(b.pos, p.pos, 130);
+      // Four salvos, one after another, so point defense takes them in turn: one in the air at the cut.
+      const racks = (s: Ship) => s.modules.filter((m) => m.type === 'missile');
+      const [a1, a2] = racks(a);
+      const [b1, b2] = racks(b);
+      hold(a1, 0.05);
+      hold(b1, 0.6 + 0.3);
+      hold(a2, 0.6 + 1.0);
+      hold(b2, 0.6 + 1.7);
+      extra = [target, a, b];
     },
-    pilot: duel(1, 280),
+    pilot: duel(-1, 260),
     camera() {
-      look(add(game.player.pos, { x: 30, y: 0 }), 2.05);
+      // The ship and both Stingers in frame, so each salvo is seen leaving the racks and dying on the way in.
+      const ships = [game.player, ...extra.filter((s) => s.template === 'reaver_stinger')];
+      const xs = ships.map((s) => s.pos.x);
+      const ys = ships.map((s) => s.pos.y);
+      const x0 = Math.min(...xs) - 130;
+      const x1 = Math.max(...xs) + 90;
+      const y0 = Math.min(...ys) - 70;
+      const y1 = Math.max(...ys) + 70;
+      const fit = Math.min(game.camera.w / (x1 - x0), game.camera.h / (y1 - y0));
+      look({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, clamp(fit, 1.6, 1.85));
     },
   },
   {
@@ -589,31 +771,59 @@ shots.push(
     to: SEC.fight.to,
     preroll: 0.3,
     setup() {
-      warship(59, belt, 0);
-      target = foe('reaver_brute', 'reavers', add(belt, { x: 340, y: -40 }), Math.PI);
-      target.setHealth(0.45);
+      const p = warship(59, belt, 0);
+      target = foe('reaver_warlord', 'reavers', add(belt, { x: 420, y: -40 }), Math.PI);
+      target.setHealth(0.6);
       anchor = { ...target.pos };
       extra = [];
+      slug = null;
+      marked = new Set(target.modules);
+      clearLine(p.pos, target.pos, 140);
+      cool(p, ['gauss'], 99);
     },
-    pilot: duel(1, 300),
+    pilot(t) {
+      // Everything else holds as time slows, and the gauss driver takes the shot, aimed at the core.
+      if (t >= 0.6) only(['gauss']);
+      fly(1, 340);
+      const p = game.player;
+      slug ??= game.projectiles.find((q) => q.kind === 'rail' && q.owner === p) ?? null;
+      if (slug && target && !target.dead) {
+        let n = 0;
+        for (const m of slug.struck ?? []) if (marked.has(m)) n++;
+        if (n >= 3 || (n > 0 && slug.dead)) kill(target);
+      }
+    },
     camera(t) {
       const f = target!.dead ? anchor : (anchor = { ...target!.pos });
       const p = game.player;
-      look({ x: lerp(f.x, p.pos.x, 0.25), y: lerp(f.y, p.pos.y, 0.25) }, lerp(2.0, 2.6, ease(span(t, 0.9, 3.4))));
+      look({ x: lerp(f.x, p.pos.x, 0.25), y: lerp(f.y, p.pos.y, 0.25) }, lerp(2.0, 2.5, ease(span(t, 0.9, 3.4))));
     },
-    speed: (t) => (t < 0.95 ? 1 : t < 2.4 ? 0.28 : lerp(0.28, 1, ease(span(t, 2.4, 3.2)))),
-    cues: [[frameAt(sectionStart('fight') + 6 * COMBAT_BAR + 0.95) - 0, () => target && !target.dead && kill(target)]],
+    speed: (t) => (t < 0.8 ? 1 : t < 2.4 ? 0.22 : lerp(0.22, 1, ease(span(t, 2.4, 3.2)))),
+    cues: [
+      [
+        fightBar(6) + frameAt(0.9),
+        () => {
+          // Straight at the core: at 3,200 m/s the slug needs no lead.
+          cool(game.player, ['gauss'], 0);
+          const core = target?.modules.find((m) => m.type === 'core');
+          if (core && target) fireAt(target.moduleWorldPos(core));
+        },
+      ],
+    ],
   },
 );
 
-// 5. Beyond the Drift: an outpost, a gravity well, an ion storm, a derelict's last log. One bar of the theme each.
+// 5. Beyond the Drift: an outpost, an ion storm, a Cartographer beacon and its sentinels, a derelict's last log. One
+// bar of the theme each.
 const deepBar = (k: number) => SEC.deep.from + Math.round(k * TITLE_BAR * FPS);
 function deepShip(seed: number, siteId: string, offset: Vec, angle: number, vel: Vec = { x: 0, y: 0 }): Ship {
   const p = fresh(seed);
   game.flags.rustAwake = false;
-  p.setModules(WARSHIP);
+  outfit(p);
   p.setHealth(1);
   site = siteById(siteId)!;
+  // Everything round here is on the map already: no scanner pings, and no discovery dialogue to pause the game.
+  for (const s of sitesNear(site.pos, 15000)) game.explore.sites.set(s.id, 'known');
   place(p, add(site.pos, offset), angle, vel);
   return p;
 }
@@ -640,32 +850,9 @@ shots.push(
     },
   },
   {
-    id: 'deep-well',
+    id: 'deep-storm',
     from: deepBar(1),
     to: deepBar(2),
-    preroll: 1.0,
-    setup() {
-      const p = deepShip(83, 'site:0,2', { x: 0, y: 0 }, 0);
-      const R = site!.radius;
-      place(p, add(site!.pos, fromAngle(-2.3, R * 0.46)), -2.3 + Math.PI / 2, fromAngle(-2.3 + Math.PI / 2, 230));
-    },
-    pilot() {
-      const p = game.player;
-      const out = angleTo(site!.pos, p.pos);
-      const d = dist(p.pos, site!.pos);
-      // Skim the rim: along the tangent, leaning out when the well drags us in.
-      steer(p, out + Math.PI / 2 - clamp((site!.radius * 0.5 - d) / 200, -0.6, 1.1), 1);
-    },
-    camera(t) {
-      const p = game.player;
-      look({ x: lerp(site!.pos.x, p.pos.x, 0.5), y: lerp(site!.pos.y, p.pos.y, 0.5) }, lerp(1.3, 1.15, ease(t / 3.6)));
-    },
-    overlay: (t) => caption('Discovered', site!.name, 'gravity well', SITE_INFO.well.color, t, 0.35, 3.5),
-  },
-  {
-    id: 'deep-storm',
-    from: deepBar(2),
-    to: deepBar(3),
     preroll: 0.8,
     setup() {
       deepShip(97, 'site:-1,-5', { x: 160, y: 120 }, -0.3, { x: 90, y: -30 });
@@ -679,10 +866,10 @@ shots.push(
     overlay: (t) => caption('Ion storm', site!.name, 'shields down', '#e0c060', t, 0.3, 3.5),
     cues: [
       ...[0.2, 0.75, 1.3, 2.35, 2.8, 3.3].map(
-        (s, i) => [deepBar(2) + frameAt(s), () => strike(add(game.player.pos, fromAngle(i * 2.1 + 0.7, 120 + (i % 3) * 70)))] as [number, () => void],
+        (s, i) => [deepBar(1) + frameAt(s), () => strike(add(game.player.pos, fromAngle(i * 2.1 + 0.7, 120 + (i % 3) * 70)))] as [number, () => void],
       ),
       [
-        deepBar(2) + frameAt(1.85),
+        deepBar(1) + frameAt(1.85),
         () => {
           const p = game.player;
           const at = add(p.pos, fromAngle(-2.2, 12));
@@ -691,6 +878,63 @@ shots.push(
           explosion(game, at, 1, p.vel);
         },
       ],
+    ],
+  },
+  {
+    // The picket minds the beacon until the ship comes in close, then turns on it; the prism's beam jumps through
+    // all three.
+    id: 'deep-beacon',
+    from: deepBar(2),
+    to: deepBar(3),
+    preroll: 0.8,
+    setup() {
+      const p = deepShip(89, 'site:-2,-4', { x: -470, y: 330 }, -0.6, { x: 120, y: -80 });
+      // No MOTH line over the shot (she has one for the first sentinels the player meets).
+      game.flags.metSentinels = true;
+      const at = site!.pos;
+      // A picket line across the ship's approach, close enough together for the prism to jump all three.
+      const toShip = angleTo(at, p.pos);
+      extra = [
+        foe('sentinel_keeper', 'cartographers', add(at, fromAngle(toShip, 120)), toShip),
+        foe('sentinel_wisp', 'cartographers', add(at, fromAngle(toShip + 0.75, 135)), toShip),
+        foe('sentinel_wisp', 'cartographers', add(at, fromAngle(toShip - 0.75, 135)), toShip),
+      ];
+      for (const s of extra) {
+        s.ai!.home = { ...s.pos };
+        s.ai!.target = null;
+        s.ai!.aggroRange = 0;
+      }
+      picket = extra.map((s) => ({ ...s.pos }));
+      cool(p, ['lance', 'prism', 'gauss', 'swarm', 'blaster'], 99);
+    },
+    pilot(t) {
+      // Until they wake, the picket holds its stations (the sentinel AI would wander off round the beacon).
+      if (t < 1.0) extra.forEach((s, i) => {
+        s.pos = { ...picket[i] };
+        s.vel = { x: 0, y: 0 };
+      });
+      if (t < 1.1) {
+        steer(game.player, angleTo(game.player.pos, site!.pos), 0.4);
+        return;
+      }
+      fly(1, 330);
+    },
+    camera(t) {
+      const p = game.player;
+      look({ x: lerp(p.pos.x, site!.pos.x, 0.5), y: lerp(p.pos.y, site!.pos.y, 0.5) }, lerp(1.7, 1.95, ease(t / 3.6)));
+    },
+    overlay: (t) => caption('Discovered', site!.name, 'Cartographer beacon · guarded', SITE_INFO.beacon.color, t, 0.3, 3.5),
+    cues: [
+      [
+        deepBar(2) + frameAt(1.0),
+        () => {
+          for (const s of extra) {
+            s.ai!.aggroRange = 1000;
+            s.ai!.target = game.player;
+          }
+        },
+      ],
+      [deepBar(2) + frameAt(1.1), () => cool(game.player, ['prism'], 0)],
     ],
   },
   {
@@ -709,29 +953,44 @@ shots.push(
       look({ x: lerp(p.pos.x, site!.pos.x, 0.55), y: lerp(p.pos.y, site!.pos.y, 0.55) }, lerp(1.6, 1.9, ease(t / 3.6)));
     },
     overlay: (t) => subtitle('Recovered log · Cargo hold, sealed', '"It\'s warm, Ines. It\'s warm and it ticks."', t, 0.35, 3.55, '#d8b48a'),
+    cues: [[deepBar(3) + frameAt(0.35), () => audio.sfx('comm')]],
   },
 );
 
-// 6. The Rust wakes in the Hollow.
+// 6. The Rust wakes in the Hollow, and a brood hulk lets out its mites.
+let brood: Ship | null = null;
+/** A mite out of one of the brood hulk's holds, the way its AI lets them out (ai.ts), on cue. */
+function hatch(): void {
+  if (!brood || brood.dead) return;
+  const bays = brood.modules.filter((m) => m.type === 'cargo');
+  if (!bays.length) return;
+  const bay = bays[Math.floor(Math.random() * bays.length)];
+  const mite = game.launchMite(brood, brood.moduleWorldPos(bay));
+  mite.ai!.target = game.player;
+  mite.ai!.aggroRange = 2400;
+}
 shots.push({
   id: 'rust',
   ...SEC.rust,
   preroll: 1.2,
   setup() {
     const p = fresh(131);
-    p.setModules(WARSHIP);
+    outfit(p);
     game.flags.rustAwake = true;
     const hollow = game.poi('hollow')!;
     anchor = hollow.pos;
     place(p, add(hollow.pos, { x: 760, y: 470 }), Math.PI + 0.55);
     extra = [];
-    const pool: TemplateId[] = ['rust_husk', 'rust_husk', 'rust_hulk', 'rust_husk', 'rust_husk', 'rust_husk'];
+    const pool: TemplateId[] = ['rust_husk', 'rust_spitter', 'rust_carrier', 'rust_husk', 'rust_hulk', 'rust_husk'];
     pool.forEach((t, i) => {
       const at = add(hollow.pos, fromAngle(0.15 + i * 0.3, 260 + (i % 2) * 140));
       const s = foe(t, 'rust', at, angleTo(at, p.pos));
       s.ai!.target = p;
       extra.push(s);
     });
+    brood = extra[2];
+    // Its holds open on cue, not on the AI's own clock.
+    brood.ai!.launchIn = 99;
   },
   pilot() {
     const p = game.player;
@@ -742,7 +1001,10 @@ shots.push({
     look({ x: lerp(anchor.x, game.player.pos.x, 0.58), y: lerp(anchor.y, game.player.pos.y, 0.58) }, lerp(1.05, 1.32, ease(t / 4.4)));
   },
   overlay: (t) => subtitle('MOTH', 'Captain. The wreck is... moving.', t, 0.3, 4.25),
-  cues: [[SEC.rust.from + frameAt(0.3), () => audio.sfx('comm')]],
+  cues: [
+    [SEC.rust.from + frameAt(0.3), () => audio.sfx('comm')],
+    ...[1.1, 1.55, 2.1, 2.6, 3.2].map((s) => [SEC.rust.from + frameAt(s), hatch] as [number, () => void]),
+  ],
 });
 
 // 7. The title.
@@ -753,7 +1015,7 @@ shots.push({
   engine: false,
   setup() {
     const p = fresh(149);
-    p.setModules(WARSHIP);
+    outfit(p);
     place(p, { x: -1500, y: 900 }, -0.25, { x: 150, y: -38 });
   },
   pilot() {
@@ -790,7 +1052,7 @@ function hookAudio(): void {
     if (live) sfx(name, opts);
   };
   // As AudioSystem.sfxAt, but against this frame's camera, so it works with no audio device at all.
-  audio.sfxAt = (name, pos, vol = 1) => {
+  audio.sfxAt = (name, pos, vol = 1, rate = 1) => {
     const cam = game.camera;
     const s = cam.toScreen(pos);
     const dx = s.x < 0 ? -s.x : s.x > cam.w ? s.x - cam.w : 0;
@@ -798,7 +1060,7 @@ function hookAudio(): void {
     const off = Math.hypot(dx, dy);
     if (off > 700) return;
     const pan = clamp((s.x / Math.max(1, cam.w)) * 2 - 1, -1, 1) * 0.7;
-    audio.sfx(name, { vol: (vol * Math.min(1, 0.6 + cam.zoom * 0.4)) / (1 + off / 180), pan });
+    audio.sfx(name, { vol: (vol * Math.min(1, 0.6 + cam.zoom * 0.4)) / (1 + off / 180), pan, rate });
   };
 }
 
@@ -1018,9 +1280,5 @@ function b64(u8: Uint8Array): string {
   for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
   return btoa(s);
 }
-
-// Unused in the cut for now, kept for shots that want them.
-void MODULES;
-void sub;
 
 void boot();

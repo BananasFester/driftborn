@@ -22,8 +22,10 @@ Design, story and roadmap live in `docs/DESIGN.md`. Keep it updated when adding 
 - `node tools/trailer/record.mjs all` (dev server on port 5199, Chrome): renders the 60 s trailer from live gameplay to
   `tools/trailer/out/driftborn-trailer.mp4` (gitignored), H.264 + AAC, with no ffmpeg needed. Shots live in
   `tools/trailer/director.ts`, the music edit in `cut.json` (whole bars of the score), the soundtrack in `mix.py` (the
-  `.audio` venv). `record.mjs stills 0 640 …` renders preview frames in seconds; `/tools/trailer/?play` plays the cut
-  live, silently. Footage relies on `game.cinematic` (no labels or overlays) and `ART_BUDGET` (no stand-in rocks).
+  `.audio` venv). `record.mjs stills 600 640 …` renders preview frames (it simulates every frame from the first to the
+  last); `/tools/trailer/?play` plays the cut live, silently. Footage relies on `game.cinematic` (no labels or
+  overlays) and `ART_BUDGET` (no stand-in rocks). Shots that hold a weapon's fire use `hold()`, which also keeps its
+  turret from drawing recoil.
 
 In dev, `window.game` exposes the `Game` instance for console poking (for example `game.cargo.scrap = 500`),
 `window.audio` the sound system (`audio.debug()` for its state, `audio.level()` for the output level in dBFS), and

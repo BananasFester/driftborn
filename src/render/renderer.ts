@@ -279,7 +279,7 @@ export function render(game: Game, dt: number): void {
   // Names of the sites found so far.
   ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  for (const site of game.explore.active) {
+  for (const site of game.cinematic ? [] : game.explore.active) {
     if (game.explore.state(site.id) !== 'known' || site.kind === 'outpost') continue;
     if (!onScreen(site.pos.x, site.pos.y, site.radius)) continue;
     const y = site.pos.y - (site.kind === 'storm' || site.kind === 'well' ? site.radius * 0.6 : 160);
