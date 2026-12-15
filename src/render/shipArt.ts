@@ -1971,9 +1971,10 @@ export function drawShipArt(ctx: Ctx, cells: ModuleCell[], style: ArtStyle, o: S
     let recoil = 0;
     const def = MODULES[tr.type].weapon;
     if (m && def && m.cooldown > 0 && def.kind !== 'beam') {
-      const since = def.cooldown - m.cooldown;
+      // Seconds since the shot: from the cooldown that shot set, which is longer than the weapon's own for NPCs.
+      const since = (m.fired ?? def.cooldown) - m.cooldown;
       const kick = def.kind === 'rail' ? 2.8 : tr.type === 'cannon' ? 2.2 : def.kind === 'flak' ? 1.6 : 1.2;
-      recoil = Math.max(0, 1 - since / (def.kind === 'rail' ? 0.3 : 0.14)) * kick;
+      recoil = Math.min(1, Math.max(0, 1 - since / (def.kind === 'rail' ? 0.3 : 0.14))) * kick;
     }
     const head = turretHead(tr.type, style);
     ctx.save();

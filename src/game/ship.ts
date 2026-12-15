@@ -23,6 +23,8 @@ export interface PlacedModule extends ModuleCell {
   /** Hit points left. At 0 the module is destroyed and breaks off. */
   hp: number;
   cooldown: number;
+  /** The cooldown the module's last shot set (NPCs reload slower than the weapon's own), for the turret's recoil. */
+  fired?: number;
   /** Render-only: current turret heading in ship-local radians. */
   turret?: number;
   /**

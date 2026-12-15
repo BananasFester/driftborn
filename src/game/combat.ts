@@ -86,6 +86,7 @@ function fireModule(game: Game, ship: Ship, m: PlacedModule, def: WeaponDef, tar
   if (ship.isPlayer) audio.sfx(def.sound, { rate, vol });
   else audio.sfxAt(def.sound, origin, 0.6, rate);
   m.cooldown = (def.cooldown * rng.range(0.9, 1.1)) / (npc ? BALANCE.npcFireRate : 1);
+  m.fired = m.cooldown;
 
   switch (def.kind ?? 'bolt') {
     case 'beam': {
