@@ -818,8 +818,11 @@ export class Game {
   nearestDockable(): Station | null {
     let best: Station | null = null;
     let bd = Infinity;
+    // Measured from the ship's centre, so a big hull reaches further: it can't get its centre as close (collisions
+    // with your own stations keep it 0.7 of its radius out).
+    const reach = Math.max(0, this.player.stats.radius - 55) * 0.7;
     for (const st of this.stations) {
-      const d = dist(st.pos, this.player.pos) - st.radius;
+      const d = dist(st.pos, this.player.pos) - st.radius - reach;
       if (d < DOCK_RANGE && d < bd) {
         bd = d;
         best = st;
@@ -846,7 +849,7 @@ export class Game {
       own.bank -= paid;
       this.cargo.credits += paid;
       audio.sfx('credits');
-      this.msg(`${own.name}'s refinery banked ${paid} cr while you were out.`, '#ffd65a');
+      this.msg(`${own.name}'s refinery has banked ${paid} cr since you last docked.`, '#ffd65a');
     }
     // A repair bay fixes you up for free.
     if (own && own.count('repairbay') > 0 && this.player.damaged) {
