@@ -346,6 +346,11 @@ export class Explorer {
 
   // --------------------------------------------------------------------------------- anomalies
 
+  /** Inside a gravity well's pull or an ion storm. */
+  inAnomaly(p: Vec): boolean {
+    return this.active.some((s) => (s.kind === 'well' || s.kind === 'storm') && dist(s.pos, p) < s.radius);
+  }
+
   private anomalies(game: Game, dt: number): void {
     const p = game.player;
     this.wellTick -= dt;
@@ -356,7 +361,7 @@ export class Explorer {
         const R = site.radius;
         // Pull everything that flies (and loose pickups) toward the centre.
         for (const s of game.ships) {
-          if (s.dead) continue;
+          if (s.dead || s.anchored) continue;
           const d = dist(s.pos, site.pos);
           if (d > R || d < 1) continue;
           // Never stronger than the ship's own engines: one that turns and burns always crawls back out (slowly, if

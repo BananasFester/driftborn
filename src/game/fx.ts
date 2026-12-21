@@ -56,8 +56,14 @@ export function explosion(game: Game, pos: Vec, magnitude: number, baseVel: Vec 
   for (let i = 0; i < Math.min(14, 3 + m); i++) smoke(game, add(pos, fromAngle(rng.range(0, Math.PI * 2), rng.range(0, 10))), 16 + m * 2, 2.2, { x: baseVel.x * 0.5, y: baseVel.y * 0.5 });
 }
 
-/** Burning ships trail smoke and spit sparks. */
+/** Burning ships trail smoke and spit sparks, and knocked-out modules smoulder. */
 export function shipDamageFx(game: Game, ship: Ship, dt: number): void {
+  for (let i = 0; i < Math.min(4, ship.offline.length); i++) {
+    if (!rng.chance(dt * 2.5)) continue;
+    const p = ship.moduleWorldPos(rng.pick(ship.offline));
+    smoke(game, p, 6, 1.1, { x: ship.vel.x * 0.6, y: ship.vel.y * 0.6 });
+    if (rng.chance(0.4)) emit(game, 'spark', p, add(fromAngle(rng.range(0, Math.PI * 2), rng.range(30, 90)), ship.vel), rng.range(0.15, 0.35), '#ffb46a', 1.3, 2);
+  }
   const frac = ship.hull / Math.max(1, ship.stats.maxHull);
   if (frac > 0.5) return;
   const severity = 1 - frac / 0.5;

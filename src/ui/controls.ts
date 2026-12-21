@@ -23,6 +23,9 @@ const HINTS: Record<string, [desktop: string, touch: string]> = {
   ],
   fire: ['Hold [Left Mouse] to fire. The turret tracks your cursor.', 'Push the right stick to aim and fire. It locks onto targets near your aim.'],
   dock: ['Press [E]', 'Tap [DOCK]'],
+  // Plain text, for messages (they don't turn [keys] into key caps).
+  commandMsg: ['press F', 'tap FLEET'],
+  dockMsg: ['Press E', 'Tap DOCK'],
   mineHow: ['Hold right mouse.', 'Hold MINE.'],
   cargoFull: [
     'Cargo hold full. Press C to jettison some, or sell it at a station.',
@@ -47,6 +50,7 @@ export function controlsHtml(): string {
     <div><kbd>MINE</kbd> mining laser (locks on)</div>
     <div><kbd>DOCK</kbd> appears near stations</div>
     <div><kbd>BUILD</kbd> build your ship</div>
+    <div><kbd>FLEET</kbd> fleet orders and stations</div>
     <div><kbd>⏏ Cargo</kbd> jettison cargo</div>
     <div><kbd>Radar</kbd> star map</div>
     <div><kbd>− +</kbd> zoom</div>
@@ -62,6 +66,7 @@ export function controlsHtml(): string {
     <div><kbd>J</kbd> journal and standings</div>
     <div><kbd>M</kbd> star map</div>
     <div><kbd>C</kbd> cargo hold, jettison</div>
+    <div><kbd>F</kbd> fleet orders and stations</div>
     <div><kbd>Wheel</kbd> zoom</div>
     <div><kbd>Esc</kbd> pause / close</div>
   </div>`;

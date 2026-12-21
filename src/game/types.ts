@@ -23,7 +23,18 @@ export type ModuleType =
   | 'lance'
   | 'swarm'
   | 'gauss'
-  | 'prism';
+  | 'prism'
+  // Station modules: only built on a station of your own (see base.ts).
+  | 'hub'
+  | 'truss'
+  | 'bulwark'
+  | 'silo'
+  | 'solar'
+  | 'refinery'
+  | 'dronebay'
+  | 'yard'
+  | 'repairbay'
+  | 'market';
 
 export type Cost = Partial<Record<Resource, number>>;
 

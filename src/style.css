@@ -575,6 +575,9 @@ canvas.starmap {
 .trade-row.bp {
   grid-template-columns: 110px 1fr auto;
 }
+.trade-row.wide {
+  grid-template-columns: 1fr auto auto auto;
+}
 .station-panel .trade-row:not(.bp):has(> :nth-child(2):last-child) {
   grid-template-columns: 1fr auto;
 }

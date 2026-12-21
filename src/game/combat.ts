@@ -200,7 +200,7 @@ function traceBeam(game: Game, owner: Ship, origin: Vec, dir: Vec, range: number
     if (t !== null && t <= range && (!best || t < best.t)) best = { t, rock: true };
   }
   for (const st of game.stations) {
-    if (st.faction === owner.faction) continue;
+    if (st.faction === owner.faction || st.hulk) continue;
     const t = rayCircle(origin, dir, st.pos, st.radius * 0.55);
     if (t !== null && t <= range && (!best || t < best.t)) best = { t, rock: true };
   }
@@ -373,13 +373,13 @@ function detonate(game: Game, p: Projectile, at: Vec, ship: Ship | null, module:
     for (const s of game.ships) {
       if (!canHit(game, p.owner, p.faction, s)) continue;
       if (dist2(s.pos, at) > (s.stats.radius + splash) ** 2) continue;
-      for (const m of s.modules) if (m !== module && dist2(s.moduleWorldPos(m), at) < splash * splash) near.push([s, m]);
+      for (const m of s.parts) if (m !== module && dist2(s.moduleWorldPos(m), at) < splash * splash) near.push([s, m]);
     }
   }
   const direct = ship && module ? (near.length ? 0.6 : 1) : 0;
   if (ship && module) game.damageShip(ship, p.damage * direct, p.owner, module);
   const share = (p.damage * (1 - direct)) / Math.max(1, near.length);
-  for (const [s, m] of near) if (s.modules.includes(m)) game.damageShip(s, share, p.owner, m);
+  for (const [s, m] of near) if (s.holds(m)) game.damageShip(s, share, p.owner, m);
 }
 
 export function updateProjectiles(game: Game, dt: number): void {
@@ -464,7 +464,7 @@ export function updateProjectiles(game: Game, dt: number): void {
     if (p.dead) continue;
 
     for (const st of game.stations) {
-      if (st.faction === p.faction) continue;
+      if (st.faction === p.faction || st.hulk) continue;
       if (dist(st.pos, p.pos) < st.radius * 0.55) {
         if (p.kind === 'missile') {
           detonate(game, p, p.pos, null, null);

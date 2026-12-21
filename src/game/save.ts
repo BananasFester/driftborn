@@ -5,6 +5,9 @@ import { MODULES } from './modules';
 import type { ModuleCell } from './ship';
 import type { ExploreSave } from './explore';
 import type { Livery } from '../render/livery';
+import type { BaseSave } from './base';
+import type { FleetSave } from './fleet';
+import type { HullClass } from './hulls';
 import type { FactionId, ModuleType, Resource } from './types';
 
 export const SAVE_VERSION = 3;
@@ -14,8 +17,11 @@ export interface SaveData {
   savedAt: number;
   /** The ship as designed, shot-off modules included. */
   design: ModuleCell[];
-  /** The modules still attached, and their hit points. */
-  modules: { x: number; y: number; hp: number }[];
+  /**
+   * Each module's hit points, `off` if it's knocked out. Older saves dropped modules that had been shot off
+   * (they broke off then): those come back offline.
+   */
+  modules: { x: number; y: number; hp: number; off?: boolean }[];
   pos: Vec;
   cargo: Record<Resource, number>;
   unlocked: ModuleType[];
@@ -29,6 +35,10 @@ export interface SaveData {
   /** The ship's name and paint job (added within v3: older saves have neither). */
   shipName?: string;
   livery?: Partial<Livery>;
+  /** The player's hull class, stations and fleet (added within v3: older saves have none). */
+  hullClass?: HullClass;
+  bases?: BaseSave[];
+  fleet?: FleetSave;
 }
 
 /**

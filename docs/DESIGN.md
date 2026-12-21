@@ -31,25 +31,26 @@ All characters, factions, story and art are original.
   carves chunks out of whatever it cuts: the pieces tumble away, ore streaks into the hold, and a mined-out rock
   breaks apart (a wreck into hull sections).
 - **Build** (B): place modules on a grid attached to your core. Costs resources. Removing refunds 50%.
-- **Fight**: turret weapons aim at the cursor (missiles lock onto the hostile nearest it). Every hit lands on a module, and a module shot to pieces breaks off
-  (with anything that was attached through it). A ship dies when its core goes. Destroyed ships drop scrap,
-  credits, sometimes blueprints. Shoot a raider's guns off and it's driven off: it runs for home and counts as
+- **Fight**: turret weapons aim at the cursor (missiles lock onto the hostile nearest it). Every hit lands on a module, and a module shot to 0 is
+  knocked offline: it stays on the ship, scorched and smouldering, and does nothing until it's patched. A hit on an
+  offline module carries on into the module behind it (towards the core) at half strength. A ship dies when its core goes. Destroyed ships drop scrap,
+  credits, sometimes blueprints. Knock a raider's guns out and it's driven off: it runs for home and counts as
   beaten for quests ("Defeat 5 Reaver ships"), so there's no chasing it down. Quest targets fight to the end.
   NPC gunners are sloppier than you: they fire less often, scatter wider and lead a moving target badly, so
   flying around makes you a little harder to hit (and charging straight at them doubles the damage you take).
   Reaver packs send one ship in at a time: the others circle out of range until the one ahead dies, they're shot,
   or 15 s pass (30 s for the third). Missile boats and other long-range ships go in last. Few enough Reavers roam the sector that packs rarely meet you together
   (4 during Clipping Wings, 6 after, 10 after Act I): two packs at once is far harder than two in a row, because
-  shot-off modules only come back at a station.
+  knocked-out modules only come back once the shooting stops.
 - **Repair**: once Cold Start is done, MOTH patches damaged modules a little at a time when nothing has hit you
-  for 6 seconds (under a minute from half to full). Shot-off modules stay lost until you rebuild them: in build
-  mode they show as ghosts you can refit for their usual cost (or drop from the design), and a station rebuilds
-  them as part of the repair bill, at what their materials would fetch at market (patching is 1 credit per
-  2 hit points). Dying restores the whole ship.
-- **Core gun**: if every gun you fitted is shot off, MOTH fires the core's debris cutter instead (10 damage a
+  for 6 seconds (under a minute from half to full), knocked-out ones included: each comes back online once it's
+  patched to 35% of its hit points. A station patches everything at once for 1 credit per 2 hit points (free at a
+  station of yours with a repair bay). Dying restores the whole ship.
+- **Core gun**: if every gun you fitted is knocked out, MOTH fires the core's debris cutter instead (10 damage a
   second). Weak, but a disarmed ship is never helpless.
 - **Dock** (E) at friendly stations: sell cargo, repair, buy blueprints, save.
 - **Jettison** (C, or the Cargo readout on touch): dump cargo out of a full hold to make room. It's lost for good.
+- **Command** (F, or FLEET on touch): fleet orders, your fleet and stations, and deploying a station charter.
 - **Reputation**: per-faction standing from -100 to 100. Hostile at -25 or lower, Allied at 50 or higher.
 
 ## Systems (current state)
@@ -107,14 +108,76 @@ power draw. Refits show as chevrons on the module and count in its rebuild and r
 hull paint (8), trim lights and engine flame (6) and a stripe pattern (4). Free, docked or out in space.
 
 Rules: modules must touch the frame (edge-adjacent); the ship must stay connected; total power use cannot exceed generation;
-the build grid is 11×11 around the core; you can't build with armed hostiles within 1,100m (ones whose guns have
-been shot off don't count, so a disarmed ship can always fit a new gun).
+the build grid is set by the hull class (11×11 for a corvette, see below); you can't build with armed hostiles within 1,100m (ones whose guns have
+been knocked out don't count, so a disarmed ship can always fit a new gun).
 
 Each module has its own hit points. A hit damages the module it lands on (shields soak damage first, for the whole
-ship); at 0 the module breaks off and tumbles away, and so does anything cut off from the core with it. Stats come
-from the modules still attached, so losing a thruster slows you and losing a reactor can leave you underpowered.
-The ship dies when its core is destroyed. Your ship's design is kept: see Repair above. NPC gunners pick a module
+ship); at 0 the module is knocked offline. It stays bolted on, blackened, with an ember guttering in the breach and
+smoke trailing off it. Stats come from the working modules, so a knocked-out thruster slows you and a knocked-out
+reactor can leave you underpowered (an offline hold still holds its cargo, so nothing spills). Hits on an offline
+module pass inward at half strength (`BALANCE.passThrough`), so a ship can still be cut down to its core. The ship
+dies when its core is destroyed. See Repair above for getting modules back. NPC gunners pick a module
 of yours to aim at and switch every few seconds, so damage spreads over the ship rather than drilling to the core.
+
+### Hull classes
+
+How far a ship can be built out from its core (`game/hulls.ts`). Every ship starts as a corvette; a shipyard at a
+station of yours refits your hull to the next class, and builds fleet ships of any class.
+
+| Class | Build grid | Refit / new hull |
+|---|---|---|
+| Corvette | 11×11 | 40 scrap, 30 ore, 300 cr |
+| Frigate | 15×15 | 250 scrap, 180 ore, 50 crystal, 2,000 cr |
+| Destroyer | 21×21 | 600 scrap, 450 ore, 120 crystal, 15 void glass, 6,000 cr |
+
+A bigger frame is only room: mass, power and cost still decide what goes in it. Big frames show in build mode as
+the ship plus a margin when the whole grid wouldn't fit at a usable size.
+
+### Stations of your own
+
+Once Clipping Wings is done, Haven (and any Wayfarer outpost) sells **station charters**: 1,500 cr, and 1,000 more
+for each station after the first. Deploy one from the command panel anywhere quiet: 2,500 m clear of other stations,
+not in the Hollow, a gravity well or an ion storm, with no armed hostiles within 1,500 m. A **station hub** unfolds
+ahead of the ship. Stations live in `game/base.ts`: each is a ship that never moves (`Ship.anchored`), built on a
+17×17 grid from station modules and the ship modules that make sense on a station (frame, reactors, every weapon,
+shields, point defense), with a Station entry beside it for docking. Station modules need no blueprint.
+
+| Module | Does | Cost |
+|---|---|---|
+| Station Hub | Docking, +24 power, 300 storage. Can't be removed, and is never destroyed (it holds at 1 hp) | charter |
+| Truss | Cheap reach (140 hp) | 12 scrap |
+| Bulwark | Heavy armour (480 hp) | 20 scrap, 30 ore |
+| Storage Silo | +600 storage | 30 scrap, 20 ore |
+| Solar Array | +18 power, fragile | 20 scrap, 6 crystal |
+| Refinery | Smelts stored ore (1 per 1.2 s, 5 cr each) or crystal into credits, banked until you dock | 60 scrap, 40 ore, 10 crystal |
+| Drone Bay | +0.5 ore/s into storage (8% crystal), and a mining drone you can watch at work | 50 scrap, 30 ore, 8 crystal |
+| Repair Bay | Free repairs docked; patches your ships within 700 m at 3%/s | 60 scrap, 40 ore, 10 crystal |
+| Shipyard | Hull refits, new fleet ships, and command of 2 more ships | 120 scrap, 80 ore, 30 crystal |
+| Trading Post | Sell cargo and survey data here at 85% | 40 scrap, 30 ore, 6 crystal |
+
+- **Docked at your station**: store and take cargo, and builds, refits and new hulls there draw on storage as
+  well as your hold (storage first). Refunds go back into storage. The station is your respawn point, and saves.
+- **Construction** (the station panel) edits the station like build mode edits your ship.
+- **Upkeep**: the hub's crews patch the station once nothing has hit it for 8 seconds (faster with repair bays).
+  Knocked-out station modules come back the same way as yours.
+- **Raids**: every 5-8 minutes spent within 5,000 m of a station, a group like the ones roaming there comes for it
+  (a Reaver pack in the Drift). MOTH warns you. The station's own guns fight back. Nothing raids a station while
+  you're away, and its income runs all the time.
+
+### Fleet
+
+Ships you design and build yourself (`game/fleet.ts`). At a station of yours with a shipyard, **commission** a hull
+of any class: it slides out beside the station as a bare core, and build mode opens on it, the same grid and
+modules as your own ship. Each working shipyard lets you command 2 ships, up to 8.
+
+- **Orders** (command panel): *Follow me* (formation on you, fighting whatever comes at you or them), *Engage at
+  will* (hunt every hostile within 1,700 m of you), *Hold here*, *Return to station*. A fleet ship with no working
+  guns stays out of fights until it's patched.
+- Fleet ships patch themselves between fights like yours, and regroup on you when you respawn. One left more than
+  6,000 m behind catches up out of sight. Their kills count as yours (reputation, quests, loot).
+- A fleet ship that's destroyed is **lost**, but its design stays on file: rebuild it at any of your shipyards for
+  half its materials and half its hull fee. Scrap a ship at the station for half its materials back.
+- Fleet ships and stations wear your paint; rename them in their build mode's Name tab.
 
 ### Factions
 
@@ -305,11 +368,14 @@ The quest system already supports `arc: 'side'`. Ideas:
 ## Roadmap
 
 **Next up**
-- [x] Per-module damage and destruction (modules break off, along with anything cut off from the core)
+- [x] Per-module damage (now: knocked offline rather than broken off)
 - [x] Open space beyond the Drift: regions, sites, anomalies, Wayfarer outposts, lore logs, star map
 - [ ] Deep-space quests: Wayfarer jobs, log-chain rewards (a Cartographer vault?), named Rust hives at tier V+
 - [ ] Side-quest batch #1 and station bounty boards
-- [ ] Wingmen: hire allied ships at Haven once Allied
+- [x] Fleets: design and build your own ships at a shipyard, with orders (follow, engage, hold, return)
+- [x] Hull classes: corvette, frigate, destroyer
+- [x] Stations of your own: charters, station modules, storage, income, raids
+- [x] Knocked-out modules stay on the ship and come back with field repair (no more break-off)
 - [x] More weapons (flak, beam lasers, missiles, railguns, point defense; rare and exotic tiers), rarity, refits
   (Mk II/III), paint and ship name; new Reaver and Rust designs for the Deep, flagships, Cartographer sentinels
 - [ ] Tractor beam; module rotation for directional weapons; weapon mods and fire groups
@@ -318,7 +384,7 @@ The quest system already supports `arc: 'side'`. Ideas:
 - [ ] Act II content (the Deep now gives it room: Meridian's people can come from out there)
 - [ ] Captain progression (perks earned from story milestones)
 - [ ] Ship blueprints: save/load your favourite layouts
-- [ ] Station capture or outpost building
+- [ ] Station capture; per-ship fleet orders; fleet ships that mine or haul; station defence quests
 - [ ] Gamepad support
 
 ## Tech

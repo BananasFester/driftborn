@@ -223,6 +223,8 @@ export class Station {
   blurb: string;
   angle = 0;
   cooldown = 0;
+  /** One of the player's own stations: the ship it's built as (see base.ts). Drawn and hit as that ship. */
+  hulk?: Ship;
 
   constructor(opts: {
     id: string;

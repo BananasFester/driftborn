@@ -4,7 +4,6 @@ import { Input } from '../core/input';
 import { rng } from '../core/rng';
 import { Vec, add, clamp, dist, dot, fromAngle, len, norm, rayCircle, scale, sub, wrapAngle } from '../core/vec';
 import { render } from '../render/renderer';
-import { moduleChunk } from '../render/shipArt';
 import { DEFAULT_LIVERY, type Livery, applyLivery, cleanLivery } from '../render/livery';
 import { ACT1_QUESTS } from '../story/act1';
 import { QuestManager } from '../story/quests';
@@ -14,7 +13,7 @@ import { UI } from '../ui/ui';
 import { disarmed, updateAI } from './ai';
 import { BALANCE } from './balance';
 import { fireWeapons, updateBeams, updatePointDefense, updateProjectiles, updateStationGuns } from './combat';
-import { BUILD_SAFE_RADIUS, CELL, DOCK_RANGE, TRACTOR_RANGE } from './constants';
+import { BUILD_SAFE_RADIUS, DOCK_RANGE, TRACTOR_RANGE } from './constants';
 import type { BeamFx, FloatText, Particle, Pickup, POI, Projectile, Rock, Station } from './entities';
 import { EventBus } from './events';
 import { FACTIONS, Reputation } from './factions';
@@ -23,8 +22,11 @@ import { dropLoot, spawnPickups } from './loot';
 import { beamContactFx, crumble, mineCut, nugget, rockSurface } from './mining';
 import { MODULES, RARITY, STARTING_UNLOCKS, coreGunActive, defOf, isWeapon } from './modules';
 import { SAVE_VERSION, readSave, writeSave } from './save';
-import { type ModuleCell, type PlacedModule, Ship } from './ship';
+import { type PlacedModule, Ship } from './ship';
 import { Explorer, emptyExplore } from './explore';
+import { CHARTER_PRICE, CHARTER_STEP, FOUND_CLEARANCE, PlayerBase, baseName } from './base';
+import { Fleet } from './fleet';
+import { HULLS } from './hulls';
 import { Spawner, spawnShip } from './spawner';
 import { siteById } from './universe';
 import { TEMPLATES } from './templates';
@@ -36,7 +38,7 @@ function pickupSfx(r: CargoResource): Sfx {
   return r === 'voidglass' ? 'pickup_crystal' : `pickup_${r}`;
 }
 
-export type Panel = 'none' | 'title' | 'station' | 'build' | 'journal' | 'dead' | 'pause' | 'options' | 'cargo' | 'map';
+export type Panel = 'none' | 'title' | 'station' | 'build' | 'journal' | 'dead' | 'pause' | 'options' | 'cargo' | 'map' | 'command';
 
 export class Game {
   readonly canvas: HTMLCanvasElement;
@@ -63,6 +65,10 @@ export class Game {
   texts: FloatText[] = [];
   stations: Station[] = [];
   pois: POI[] = [];
+  /** The player's own stations (see base.ts). */
+  bases: PlayerBase[] = [];
+  /** The player's fleet (see fleet.ts). */
+  readonly fleet = new Fleet();
 
   player!: Ship;
   cargo: Record<Resource, number> = { scrap: 0, ore: 0, crystal: 0, voidglass: 0, credits: 0 };
@@ -133,6 +139,8 @@ export class Game {
     this.quests.reset();
     this.ui.dialogue.clear();
     this.explore.reset();
+    this.bases = [];
+    this.fleet.reset();
     buildSector(this);
   }
 
@@ -169,8 +177,11 @@ export class Game {
     this.resetWorld();
     this.player = new Ship(data.shipName || TEMPLATES.player_start.name, 'player', data.pos, data.design);
     this.player.isPlayer = true;
+    this.player.hullClass = data.hullClass ?? 0;
     this.player.setAttached(data.modules);
     this.ships.push(this.player);
+    for (const b of data.bases ?? []) this.addBase(PlayerBase.load(b));
+    this.fleet.load(this, data.fleet);
     this.setLivery(cleanLivery(data.livery));
     this.cargo = { ...data.cargo };
     this.unlocked = new Set(data.unlocked);
@@ -194,7 +205,7 @@ export class Game {
       v: SAVE_VERSION,
       savedAt: Date.now(),
       design: this.player.design,
-      modules: this.player.modules.map(({ x, y, hp }) => ({ x, y, hp })),
+      modules: this.player.saveState(),
       pos: { ...this.player.pos },
       cargo: { ...this.cargo },
       unlocked: [...this.unlocked],
@@ -206,6 +217,9 @@ export class Game {
       explore: this.explore.save(),
       shipName: this.player.name,
       livery: { ...this.livery },
+      hullClass: this.player.hullClass,
+      bases: this.bases.map((b) => b.save()),
+      fleet: this.fleet.save(),
     });
   }
 
@@ -259,6 +273,7 @@ export class Game {
         else if (i.wasPressed('KeyM')) this.ui.openMap();
         else if (i.wasPressed('KeyC')) this.ui.openCargo();
         else if (i.wasPressed('KeyE')) this.tryDock();
+        else if (i.wasPressed('KeyF')) this.ui.openCommand();
         else if (i.wasPressed('Escape', 'KeyP')) this.ui.show('pause');
         if (i.wheel) this.zoomBy(1 - i.wheel * 0.1);
         break;
@@ -280,11 +295,15 @@ export class Game {
       case 'cargo':
         if (i.wasPressed('Escape', 'KeyC')) this.ui.show('none');
         break;
+      case 'command':
+        if (i.wasPressed('Escape', 'KeyF')) this.ui.show(this.dockedAt ? 'station' : 'none');
+        break;
       case 'station':
         if (i.wasPressed('Escape')) this.undock();
         else if (i.wasPressed('KeyB')) this.ui.build.enter();
         else if (i.wasPressed('KeyJ')) this.ui.show('journal');
         else if (i.wasPressed('KeyM')) this.ui.openMap();
+        else if (i.wasPressed('KeyF')) this.ui.openCommand();
         break;
       default:
         break;
@@ -300,6 +319,8 @@ export class Game {
     for (const s of this.ships) if (!s.dead && !s.isPlayer) updateAI(this, s, dt);
     for (const s of this.ships) if (!s.dead) s.update(dt);
     this.explore.update(this, dt);
+    for (const b of this.bases) b.update(this, dt);
+    this.fleet.update(this, dt);
 
     updateStationGuns(this, dt);
     updateBeams(this, dt);
@@ -560,7 +581,7 @@ export class Game {
 
   private collide(): void {
     for (const s of this.ships) {
-      if (s.dead) continue;
+      if (s.dead || s.anchored) continue;
       for (const r of this.rocks) {
         const min = r.radius * 0.85 + s.stats.radius * 0.6;
         const dx = s.pos.x - r.pos.x;
@@ -585,9 +606,11 @@ export class Game {
         const d = dist(A.pos, B.pos);
         if (d >= min || d < 0.01) continue;
         const n = scale(sub(A.pos, B.pos), 1 / d);
-        const push = (min - d) / 2;
-        A.pos = add(A.pos, scale(n, push));
-        B.pos = sub(B.pos, scale(n, push));
+        // A station doesn't budge: whatever bumps into it takes all the push.
+        const push = min - d;
+        const ka = A.anchored ? 0 : B.anchored ? 1 : 0.5;
+        A.pos = add(A.pos, scale(n, push * ka));
+        B.pos = sub(B.pos, scale(n, push * (1 - ka)));
       }
     }
   }
@@ -698,43 +721,29 @@ export class Game {
     if (ship.isPlayer) audio.sfx(hit);
     else audio.sfxAt(hit, ship.pos, 0.7);
     const module = !at ? null : 'type' in at ? at : ship.moduleNear(at);
-    const before = ship.cells;
-    const lost = ship.applyDamage(amount, from, this.time, module);
+    const down = ship.applyDamage(amount, from, this.time, module);
     if (ship.dead) this.shipDestroyed(ship, from);
-    else if (lost.length) this.modulesLost(ship, lost, before, from);
+    else if (down.length) this.modulesDown(ship, down, from);
   }
 
-  /** Modules torn off a ship that's still flying: they tumble away, and the player hears about it. */
-  private modulesLost(ship: Ship, lost: PlacedModule[], before: ModuleCell[], from: Ship | null): void {
-    const first = ship.moduleWorldPos(lost[0]);
+  /** Modules knocked out on a ship that's still flying: a burst and a scorch, and the player hears about it. */
+  private modulesDown(ship: Ship, down: PlacedModule[], from: Ship | null): void {
+    const first = ship.moduleWorldPos(down[0]);
     explosion(this, first, 1, scale(ship.vel, 0.6));
     if (ship.isPlayer) audio.sfx('explode_small');
     else audio.sfxAt('explode_small', first, 0.7);
-    for (const m of lost) {
-      const pos = ship.moduleWorldPos(m);
-      smoke(this, pos, 10, 1.2, scale(ship.vel, 0.5));
-      const piece = moduleChunk(before, ship.faction, m);
-      if (!piece) continue;
-      const out = norm(sub(pos, ship.pos));
-      const dir = len(out) > 0 ? out : fromAngle(rng.range(0, Math.PI * 2));
-      const life = rng.range(4, 6);
-      this.particles.push({
-        kind: 'piece',
-        piece,
-        pos,
-        vel: add(add(ship.vel, scale(dir, rng.range(40, 90))), fromAngle(rng.range(0, Math.PI * 2), rng.range(5, 20))),
-        life,
-        maxLife: life,
-        color: '#888',
-        size: CELL,
-        drag: 0.3,
-        rot: ship.angle,
-        spin: rng.range(-2.5, 2.5),
-      });
+    for (const m of down) smoke(this, ship.moduleWorldPos(m), 10, 1.2, scale(ship.vel, 0.5));
+    if (ship.anchored) {
+      this.warn(`base-${ship.id}`, `${ship.name} is under attack: modules going dark.`, '#ff9a5e', 15);
+      return;
+    }
+    if (!ship.isPlayer && ship.faction === 'player') {
+      this.fleet.modulesDown(this, ship, down);
+      return;
     }
     if (!ship.isPlayer) {
-      // Shooting a raider's guns off beats it: it runs, and counts for quests as if destroyed (once).
-      if (from?.isPlayer && !ship.routed && disarmed(ship)) {
+      // Knocking a raider's guns out beats it: it runs, and counts for quests as if destroyed (once).
+      if (from?.faction === 'player' && !ship.routed && disarmed(ship)) {
         ship.routed = true;
         this.rep.playerKilled(ship.faction);
         this.msg(`${ship.name} has lost its guns and is running. Driven off.`, '#9fe39f');
@@ -742,24 +751,10 @@ export class Game {
       }
       return;
     }
-    const names = [...new Set(lost.map((m) => MODULES[m.type].name.toLowerCase()))];
-    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-    this.msg(`Lost the ${list}. A station can rebuild ${lost.length > 1 ? 'them' : 'it'}.`, '#ff9a5e');
-    if (coreGunActive(ship) && lost.some((m) => isWeapon(m.type))) {
-      this.msg('MOTH: Our guns are gone. I have wired the core\'s debris cutter to the trigger. Do not expect much.', '#8fe3ff');
-    }
-    // A torn-off hold spills what no longer fits.
-    let over = this.cargoUsed() - ship.stats.cargo;
-    if (over > 0) {
-      const at = ship.moduleWorldPos(lost[0]);
-      for (const r of [...CARGO_RESOURCES].sort((a, b) => this.cargo[b] - this.cargo[a])) {
-        const n = Math.min(over, this.cargo[r]);
-        if (n <= 0) continue;
-        this.cargo[r] -= n;
-        over -= n;
-        spawnPickups(this, at, r, n);
-      }
-      this.msg('The hold tore open. Cargo is spilling out.', '#ff9a5e');
+    const names = [...new Set(down.map((m) => MODULES[m.type].name.toLowerCase()))];
+    this.warn(`down-${names[0]}`, `The ${names[0]} is knocked out. MOTH will patch it once we're clear of the fight.`, '#ff9a5e', 6);
+    if (coreGunActive(ship) && down.some((m) => isWeapon(m.type))) {
+      this.msg('MOTH: Our guns are out. I have wired the core\'s debris cutter to the trigger. Do not expect much.', '#8fe3ff');
     }
   }
 
@@ -772,9 +767,15 @@ export class Game {
       this.playerDied();
       return;
     }
+    // One of ours (a fleet ship, a station's drone): nothing to loot, and its loss goes on file.
+    if (ship.faction === 'player') {
+      if (this.fleet.ships.includes(ship)) this.fleet.shipLost(this, ship);
+      return;
+    }
     dropLoot(this, ship);
     if (ship.routed) return; // already counted when it was driven off
-    const byPlayer = !!by?.isPlayer;
+    // The fleet's kills count as the player's.
+    const byPlayer = by?.faction === 'player';
     if (byPlayer) this.rep.playerKilled(ship.faction);
     this.bus.emit({ type: 'killed', faction: ship.faction, byPlayer, shipName: ship.name });
   }
@@ -806,6 +807,7 @@ export class Game {
       if (!s.isPlayer && this.rep.hostile('player', s.faction) && dist(s.pos, p.pos) < 1500 && !s.questTag) s.dead = true;
     }
     this.camera.pos = { ...p.pos };
+    this.fleet.regroup(this);
     this.ui.show('none');
     audio.sfx('respawn');
     this.msg('MOTH: I rebuilt you from backups. Please stop dying, it is expensive.', '#8fe3ff');
@@ -838,8 +840,27 @@ export class Game {
     this.dockedAt = st;
     this.lastStation = st.id;
     this.player.vel = { x: 0, y: 0 };
+    const own = this.ownBase();
+    if (own && own.bank >= 1) {
+      const paid = Math.floor(own.bank);
+      own.bank -= paid;
+      this.cargo.credits += paid;
+      audio.sfx('credits');
+      this.msg(`${own.name}'s refinery banked ${paid} cr while you were out.`, '#ffd65a');
+    }
+    // A repair bay fixes you up for free.
+    if (own && own.count('repairbay') > 0 && this.player.damaged) {
+      this.player.restore();
+      audio.sfx('repair');
+      this.msg(`${own.name}'s repair bay patches you up.`, '#9be37a');
+    }
     this.ui.show('station');
     this.bus.emit({ type: 'docked', station: st.id });
+    if (st.id === 'haven' && this.charterOffered() && !this.flags.charterHint) {
+      this.flags.charterHint = true;
+      audio.sfx('comm');
+      this.msg('Ilsa: You\'ve earned some room. The Guild sells station charters now: plant one anywhere quiet and build your own place.', '#ffb347');
+    }
     const heard = this.explore.rumors(this, st.id);
     if (heard) this.msg(`The Wayfarers share rumours: ${heard}. Marked on your map.`, FACTIONS.wayfarers.color);
     this.save();
@@ -847,6 +868,8 @@ export class Game {
 
   undock(): void {
     audio.sfx('undock');
+    // Keep what was built, bought or stored while docked (a new fleet ship, say).
+    this.save();
     this.dockedAt = null;
     this.ui.show('none');
   }
@@ -895,12 +918,118 @@ export class Game {
     this.bus.emit({ type: 'collected', resource: res, amount: n });
   }
 
-  canAfford(cost: Cost): boolean {
-    return Object.entries(cost).every(([r, n]) => this.cargo[r as Resource] >= (n ?? 0));
+  /** What the player has of a resource to spend: the hold, plus the storage of a station of theirs they're docked at. */
+  funds(r: Resource): number {
+    const own = this.ownBase();
+    return this.cargo[r] + (own && r !== 'credits' ? own.storage[r] : 0);
   }
 
+  canAfford(cost: Cost): boolean {
+    return Object.entries(cost).every(([r, n]) => this.funds(r as Resource) >= (n ?? 0));
+  }
+
+  /** Spend: out of a docked station's storage first (keeping the hold free), then the hold. */
   pay(cost: Cost): void {
-    for (const [r, n] of Object.entries(cost)) this.cargo[r as Resource] -= n ?? 0;
+    const own = this.ownBase();
+    for (const [r, n] of Object.entries(cost)) {
+      let left = n ?? 0;
+      if (own && r !== 'credits') {
+        const k = Math.min(left, own.storage[r as CargoResource]);
+        own.storage[r as CargoResource] -= k;
+        left -= k;
+      }
+      this.cargo[r as Resource] -= left;
+    }
+  }
+
+  /** Take materials back (a refund): into a docked station's storage while there's room, the rest into the hold. */
+  receive(cost: Cost): void {
+    const own = this.ownBase();
+    for (const [r, n] of Object.entries(cost)) {
+      let left = n ?? 0;
+      if (own && r !== 'credits') left -= own.deposit(r as CargoResource, left);
+      this.cargo[r as Resource] += left;
+    }
+  }
+
+  /** The player's station they're docked at, if they're docked at one of theirs. */
+  ownBase(): PlayerBase | null {
+    const st = this.dockedAt;
+    return st?.hulk ? (this.bases.find((b) => b.dock === st) ?? null) : null;
+  }
+
+  // ---------------------------------------------------------------- stations of your own
+
+  private addBase(b: PlayerBase): void {
+    this.bases.push(b);
+    this.ships.push(b.hulk);
+    this.stations.push(b.dock);
+  }
+
+  /** Charters are sold once Clipping Wings is done: the Guild trusts the player with a place of their own by then. */
+  charterOffered(): boolean {
+    return this.quests.isComplete('m7_reavers');
+  }
+
+  /** What the next charter costs: each station after the first costs more. */
+  charterPrice(): number {
+    return CHARTER_PRICE + CHARTER_STEP * (this.bases.length + Number(this.flags.charters ?? 0));
+  }
+
+  buyCharter(): void {
+    const price = this.charterPrice();
+    if (!this.charterOffered() || this.cargo.credits < price) return;
+    this.cargo.credits -= price;
+    this.flags.charters = Number(this.flags.charters ?? 0) + 1;
+    audio.sfx('blueprint');
+    this.msg(hints('Station charter bought. Fly somewhere quiet and deploy it from the command panel ({commandMsg}).'), '#9be37a');
+  }
+
+  /** Why a station can't be founded here right now, or '' if it can. */
+  foundCheck(): string {
+    const p = this.player;
+    if (!Number(this.flags.charters ?? 0)) return 'You need a station charter (sold at Haven, and at Wayfarer outposts).';
+    if (this.dockedAt) return 'Undock first.';
+    if (this.hostilesNear(1500, true)) return 'Not with hostiles this close.';
+    const near = this.stations.find((st) => dist(st.pos, p.pos) < FOUND_CLEARANCE);
+    if (near) return `Too close to ${near.name}: keep ${FOUND_CLEARANCE} m clear of other stations.`;
+    if (this.poi('hollow')?.inside) return 'Not inside the Hollow.';
+    if (this.explore.inAnomaly(p.pos)) return 'Not inside a gravity well or an ion storm.';
+    return '';
+  }
+
+  /** Deploy a charter: a station hub unfolds just ahead of the ship. */
+  foundStation(): PlayerBase | null {
+    const reason = this.foundCheck();
+    if (reason) {
+      audio.sfx('error');
+      this.msg(reason, '#ff9a5e');
+      return null;
+    }
+    const p = this.player;
+    this.flags.charters = Number(this.flags.charters) - 1;
+    const pos = add(p.pos, fromAngle(p.angle, p.stats.radius + 160));
+    const b = new PlayerBase(`base-${Date.now().toString(36)}`, baseName(this.bases.map((o) => o.name)), pos, [{ x: 0, y: 0, type: 'hub' }]);
+    this.addBase(b);
+    this.lastStation = b.id;
+    explosion(this, pos, 2, { x: 0, y: 0 });
+    audio.sfx('build_place');
+    audio.sfx('quest_start');
+    this.msg(hints(`${b.name} is open. {dockMsg} beside it to store cargo and build it out; once it has a shipyard, start a fleet.`), '#9be37a');
+    this.save();
+    return b;
+  }
+
+  /** Refit the player's hull (or a fleet ship's) to a bigger class, at a station of theirs with a shipyard. */
+  upgradeHull(ship: Ship): void {
+    const next = ship.hullClass + 1;
+    if (next > 2 || !this.ownBase()?.count('yard')) return;
+    const cost = HULLS[next as 1 | 2].cost;
+    if (!this.canAfford(cost)) return;
+    this.pay(cost);
+    ship.hullClass = next as 1 | 2;
+    audio.sfx('refit');
+    this.msg(`The ${ship.name} is refitted to a ${HULLS[ship.hullClass].name.toLowerCase()} hull: more room to build.`, '#9be37a');
   }
 
   unlock(type: ModuleType): void {

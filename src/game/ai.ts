@@ -14,8 +14,10 @@ import { audio } from '../audio/audio';
  * raider: hunts, may flee when beaten, runs once disarmed. miner, guard: the Guild's traffic. husk: the Rust,
  * which closes in and never runs. carrier: a Rust brood ship that lets out mites while it fights. sentinel: a
  * Cartographer machine guarding a place (its `home`): it fights anything that comes near, but never strays far.
+ * The player's own: escort (a fleet ship under the fleet's orders, see fleet.ts), station (a station's guns: it
+ * never moves) and drone (a station's mining drone: it cuts rocks round its home and never fights).
  */
-export type AIRole = 'raider' | 'miner' | 'guard' | 'husk' | 'carrier' | 'sentinel';
+export type AIRole = 'raider' | 'miner' | 'guard' | 'husk' | 'carrier' | 'sentinel' | 'escort' | 'station' | 'drone';
 
 /** Sentinels give up a chase this far from what they guard. */
 const LEASH = 2200;
@@ -168,15 +170,107 @@ function engage(game: Game, ship: Ship, ai: AIState, target: Ship): void {
     else steer(ship, toTarget + Math.PI * 0.5, 0.5); // strafe
   }
 
-  if (d < range * 1.02) {
-    // Shots carry half the shooter's velocity (see spawnProjectile), which a gunner always allows for. The
-    // target's motion is another matter: NPCs lead it by a random share of the right amount, so a target that
-    // keeps moving is hard to hit and one that sits still is not. Beams and missiles take the target as it is.
-    const t = d / shotSpeed(ship);
-    const lead = rng.range(BALANCE.npcLeadMin, BALANCE.npcLeadMax);
-    const at = aimPoint(game, ai, target);
-    fireWeapons(game, ship, add(at, scale(sub(scale(target.vel, lead), scale(ship.vel, 0.5)), t)), at);
+  if (d < range * 1.02) shoot(game, ship, ai, target, d);
+}
+
+/**
+ * Fire at a target `d` away. Shots carry half the shooter's velocity (see spawnProjectile), which a gunner always
+ * allows for. The target's motion is another matter: NPCs lead it by a random share of the right amount, so a
+ * target that keeps moving is hard to hit and one that sits still is not. Beams and missiles take the target as
+ * it is.
+ */
+function shoot(game: Game, ship: Ship, ai: AIState, target: Ship, d: number): void {
+  const t = d / shotSpeed(ship);
+  const lead = rng.range(BALANCE.npcLeadMin, BALANCE.npcLeadMax);
+  const at = aimPoint(game, ai, target);
+  fireWeapons(game, ship, add(at, scale(sub(scale(target.vel, lead), scale(ship.vel, 0.5)), t)), at);
+}
+
+// ------------------------------------------------------------------------------------------- the player's own
+
+/** The hostile a fleet ship should fight: whoever is shooting the player or it, else the nearest within reach of the anchor. */
+function escortTarget(game: Game, ship: Ship, anchor: Vec, reach: number): Ship | null {
+  const recent = (s: Ship) => s.lastAttacker && !s.lastAttacker.dead && game.time - s.lastAttackedAt < 5 ? s.lastAttacker : null;
+  for (const atk of [recent(ship), recent(game.player)]) {
+    if (atk && atk.faction !== 'player' && dist(atk.pos, anchor) < reach * 1.4) return atk;
   }
+  let best: Ship | null = null;
+  let bd = Infinity;
+  for (const o of game.ships) {
+    if (o.dead || !game.rep.hostile('player', o.faction) || dist(o.pos, anchor) > reach) continue;
+    const d = dist(o.pos, ship.pos);
+    if (d < bd) {
+      bd = d;
+      best = o;
+    }
+  }
+  return best;
+}
+
+/** Fly to `goal` and settle there, keeping pace with `vel` (a leader's), and face `face` once there. */
+function arrive(ship: Ship, goal: Vec, vel: Vec, face: number | null): void {
+  const d = dist(ship.pos, goal);
+  const pace = clamp(len(vel) / Math.max(1, ship.stats.topSpeed), 0, 1);
+  if (d > 35) {
+    const want = angleTo(ship.pos, add(goal, scale(vel, 0.5)));
+    // Closing fast on a spot that's barely moving: coast so as not to overshoot it.
+    const closing = len(ship.vel) > len(vel) + d * 1.2;
+    steer(ship, want, closing ? 0 : clamp(d / 260 + pace, 0, 1));
+  } else {
+    const diff = wrapAngle((face ?? ship.angle) - ship.angle);
+    ship.control.turn = clamp(diff * 3, -1, 1);
+    ship.control.thrust = pace;
+  }
+}
+
+/** A fleet ship: fights what threatens the player (or the spot it holds), otherwise keeps station on its anchor. */
+function escort(game: Game, ship: Ship, ai: AIState, dt: number): void {
+  const fleet = game.fleet;
+  const anchor = fleet.anchor(game);
+  const reach = fleet.order === 'engage' ? 1700 : 1100;
+  if (ai.target && (ai.target.dead || ai.target.routed || dist(ai.target.pos, anchor) > reach * 1.6)) ai.target = null;
+  ai.retarget -= dt;
+  if (ai.retarget <= 0) {
+    ai.retarget = rng.range(0.4, 0.8);
+    // A ship with no working guns stays out of it until it's patched up.
+    ai.target = ship.stats.dps > 0 && !game.player.dead ? escortTarget(game, ship, anchor, reach) : null;
+  }
+  if (ai.target) {
+    engage(game, ship, ai, ai.target);
+    return;
+  }
+  const p = game.player;
+  if (fleet.order === 'follow' || fleet.order === 'engage') {
+    arrive(ship, fleet.slot(game, ship), p.dead ? { x: 0, y: 0 } : p.vel, p.angle);
+  } else {
+    // Wait in a loose ring round the spot (a station's ring sits outside its hull).
+    const i = Math.max(0, fleet.ships.indexOf(ship));
+    const base = fleet.order === 'home' ? fleet.homeBase(game) : null;
+    const r = 140 + ship.stats.radius + (base ? base.hulk.stats.radius : 0) + Math.floor(i / 6) * 90;
+    arrive(ship, add(anchor, fromAngle(i * 1.05 + 0.4, r)), { x: 0, y: 0 }, null);
+  }
+}
+
+/** A station's guns: they shoot the nearest hostile in reach. The station itself never moves. */
+function station(game: Game, ship: Ship, ai: AIState, dt: number): void {
+  const range = ship.stats.weaponRange;
+  if (!range) return;
+  if (ai.target && (ai.target.dead || dist(ai.target.pos, ship.pos) > range * 1.1)) ai.target = null;
+  ai.retarget -= dt;
+  if (ai.retarget <= 0) {
+    ai.retarget = rng.range(0.3, 0.6);
+    let bd = range * 1.05;
+    ai.target = null;
+    for (const o of game.ships) {
+      if (o.dead || !game.rep.hostile('player', o.faction)) continue;
+      const d = dist(o.pos, ship.pos);
+      if (d < bd) {
+        bd = d;
+        ai.target = o;
+      }
+    }
+  }
+  if (ai.target) shoot(game, ship, ai, ai.target, dist(ai.target.pos, ship.pos));
 }
 
 /** The reach of the ship's shortest-ranged gun. */
@@ -309,6 +403,9 @@ export function updateAI(game: Game, ship: Ship, dt: number): void {
   if (!ai) return;
   ship.control.thrust = 0;
   ship.control.turn = 0;
+  if (ai.role === 'escort') return escort(game, ship, ai, dt);
+  if (ai.role === 'station') return station(game, ship, ai, dt);
+  if (ai.role === 'drone') return mine(game, ship, ai, dt);
 
   // Disarmed raiders run from the player and don't come back: once well clear they're gone.
   if (disarmed(ship)) {

@@ -2,21 +2,25 @@ import { audio, VolumeKind } from '../audio/audio';
 import type { Game, Panel } from '../game/game';
 import { MODULES } from '../game/modules';
 import { hasSave } from '../game/save';
-import { CargoResource, ModuleType, RESOURCE_INFO } from '../game/types';
+import { CARGO_RESOURCES, CargoResource, ModuleType, RESOURCE_INFO, Resource } from '../game/types';
+import { HULLS, type HullClass } from '../game/hulls';
+import { fittedCost } from '../game/modules';
+import type { FleetOrder } from '../game/fleet';
 import { BuildUI, type BuildTab } from './build';
 import { StarMap } from './starmap';
 import { Dialogue } from './dialogue';
 import { Hud } from './hud';
 import {
+  baseHtml,
   buyPrice,
   cargoHtml,
+  commandHtml,
   deadHtml,
   journalHtml,
   nowPlayingText,
   optionsHtml,
   pauseHtml,
   REPAIR_PER_HP,
-  rebuildPrice,
   repairCost,
   sellPrice,
   stationHtml,
@@ -81,7 +85,7 @@ export class UI {
   }
 
   show(panel: Panel): void {
-    if (['pause', 'journal', 'cargo', 'options', 'map'].includes(panel) && panel !== this.game.panel) audio.sfx('ui_open');
+    if (['pause', 'journal', 'cargo', 'options', 'map', 'command'].includes(panel) && panel !== this.game.panel) audio.sfx('ui_open');
     const opening = panel !== this.game.panel;
     this.game.panel = panel;
     this.mapFresh = opening;
@@ -112,8 +116,13 @@ export class UI {
       case 'journal':
         html = journalHtml(g);
         break;
-      case 'station':
-        html = g.dockedAt ? stationHtml(g, g.dockedAt) : '';
+      case 'station': {
+        const own = g.ownBase();
+        html = own ? baseHtml(g, own) : g.dockedAt ? stationHtml(g, g.dockedAt) : '';
+        break;
+      }
+      case 'command':
+        html = commandHtml(g);
         break;
       case 'build':
         html = this.build.sidebarHtml();
@@ -146,8 +155,11 @@ export class UI {
     if (this.game.panel === 'options' && ++this.npTimer % 20 === 0) this.updateNowPlaying();
     // Re-render the station/build panels if something they display changed behind their back (quest rewards etc).
     const g = this.game;
-    if (g.started && (g.panel === 'station' || g.panel === 'build')) {
-      const sig = `${g.panel}|${Object.values(g.cargo).join(',')}|${g.unlocked.size}|${Math.ceil(g.player.hull)}|${g.rep.values.guild}|${g.rep.values.reavers}`;
+    if (g.started && (g.panel === 'station' || g.panel === 'build' || g.panel === 'command')) {
+      const own = g.ownBase();
+      const base = own ? `${own.stored}|${Math.floor(own.bank)}|${Math.ceil(own.hulk.hull)}` : '';
+      const fleet = g.panel === 'command' ? g.fleet.ships.map((s) => `${Math.ceil(s.hull)}${s.ai?.target ? '!' : ''}`).join(',') : g.fleet.ships.length;
+      const sig = `${g.panel}|${Object.values(g.cargo).join(',')}|${g.unlocked.size}|${Math.ceil(g.player.hull)}|${g.rep.values.guild}|${g.rep.values.reavers}|${base}|${fleet}`;
       if (sig !== this.lastSig) {
         this.lastSig = sig;
         this.renderPanel();
@@ -273,7 +285,134 @@ export class UI {
       case 'buy':
         this.buy(arg as ModuleType);
         break;
+      case 'charter':
+        g.buyCharter();
+        this.renderPanel();
+        break;
+      case 'command':
+        this.openCommand();
+        break;
+      case 'close-command':
+        this.show(g.dockedAt ? 'station' : 'none');
+        break;
+      case 'order':
+        g.fleet.setOrder(g, arg as FleetOrder);
+        audio.sfx('comm', { vol: 0.6 });
+        g.msg(`Fleet: ${arg === 'follow' ? 'forming up on you' : arg === 'engage' ? 'weapons free' : arg === 'hold' ? 'holding this position' : 'returning to station'}.`, '#8fe3ff');
+        this.renderPanel();
+        break;
+      case 'found':
+        if (g.foundStation()) this.show('none');
+        break;
+      case 'deposit':
+        this.deposit(arg);
+        break;
+      case 'withdraw':
+        this.withdraw(arg as CargoResource);
+        break;
+      case 'build-station': {
+        const own = g.ownBase();
+        if (own) this.build.enter('build', { kind: 'station', base: own });
+        break;
+      }
+      case 'hull-up':
+        this.build.upgradeHull();
+        break;
+      case 'commission':
+        this.commission(Number(arg) as HullClass);
+        break;
+      case 'edit-ship': {
+        const s = g.fleet.ships[Number(arg)];
+        if (s && g.ownBase()) this.build.enter('build', { kind: 'fleet', ship: s });
+        break;
+      }
+      case 'scrap-ship':
+        this.scrapShip(Number(arg));
+        break;
+      case 'rebuild': {
+        const own = g.ownBase();
+        const l = g.fleet.lost[Number(arg)];
+        if (!own || !l || g.fleet.ships.length >= g.fleet.cap(g)) break;
+        const cost = g.fleet.rebuildCost(l);
+        if (!g.canAfford(cost)) break;
+        g.pay(cost);
+        g.fleet.rebuild(g, own, Number(arg));
+        audio.sfx('refit');
+        g.msg(`The ${l.name} is rebuilt and joins the fleet.`, '#9be37a');
+        this.renderPanel();
+        break;
+      }
+      case 'forget-ship':
+        g.fleet.lost.splice(Number(arg), 1);
+        this.renderPanel();
+        break;
     }
+  }
+
+  /** The command panel (fleet orders, stations, charters), from flight or docked. */
+  openCommand(): void {
+    const g = this.game;
+    if (!g.started || g.player.dead || this.dialogue.active || g.touch.blocking) return;
+    if (g.panel !== 'none' && g.panel !== 'station') return;
+    this.show('command');
+  }
+
+  /** Move cargo from the hold into a docked station's storage: one resource, or everything. */
+  private deposit(arg: string): void {
+    const g = this.game;
+    const own = g.ownBase();
+    if (!own) return;
+    let moved = 0;
+    for (const r of arg === 'all' ? CARGO_RESOURCES : [arg as CargoResource]) {
+      const k = own.deposit(r, g.cargo[r]);
+      g.cargo[r] -= k;
+      moved += k;
+    }
+    if (moved > 0) audio.sfx('jettison', { vol: 0.5 });
+    if (own.free <= 0) g.msg('Storage is full: build silos to hold more.', '#ff9a5e');
+    this.renderPanel();
+  }
+
+  private withdraw(r: CargoResource): void {
+    const g = this.game;
+    const own = g.ownBase();
+    if (!own) return;
+    const k = Math.min(own.storage[r], g.cargoFree());
+    if (k <= 0) return;
+    own.storage[r] -= k;
+    g.cargo[r] += k;
+    audio.sfx(r === 'ore' ? 'pickup_ore' : r === 'scrap' ? 'pickup_scrap' : 'pickup_crystal', { vol: 0.6 });
+    this.renderPanel();
+  }
+
+  /** A new hull at the docked station's shipyard: paid for, launched beside the station, and opened to build on. */
+  private commission(c: HullClass): void {
+    const g = this.game;
+    const own = g.ownBase();
+    const cost = HULLS[c]?.cost;
+    if (!own || !cost || !own.count('yard') || g.fleet.ships.length >= g.fleet.cap(g) || !g.canAfford(cost)) return;
+    g.pay(cost);
+    const s = g.fleet.commission(g, own, c);
+    audio.sfx('refit');
+    g.msg(`A ${HULLS[c].name.toLowerCase()} hull slides off the slipway: the ${s.name}. Build her out.`, '#9be37a');
+    this.build.enter('build', { kind: 'fleet', ship: s });
+  }
+
+  /** Break up a fleet ship at the station: half its materials come back. */
+  private scrapShip(i: number): void {
+    const g = this.game;
+    const s = g.fleet.ships[i];
+    if (!s || !g.ownBase()) return;
+    const back: Partial<Record<Resource, number>> = {};
+    for (const c of s.design) {
+      for (const [r, n] of Object.entries(fittedCost(c))) back[r as Resource] = (back[r as Resource] ?? 0) + Math.floor((n ?? 0) / 2);
+    }
+    g.receive(back);
+    s.dead = true;
+    g.fleet.ships.splice(i, 1);
+    audio.sfx('build_remove');
+    g.msg(`The ${s.name} is broken up for parts.`, '#ff9a5e');
+    this.renderPanel();
   }
 
   openOptions(): void {
@@ -312,14 +451,19 @@ export class UI {
 
   private repair(): void {
     const g = this.game;
-    if (repairCost(g) <= 0 || g.cargo.credits <= 0) return;
-    // Patch what's damaged, then rebuild what's missing, as far as the money goes.
-    const cost = Math.ceil(g.player.repairWith(g.cargo.credits, REPAIR_PER_HP, rebuildPrice));
-    if (cost <= 0) {
-      audio.sfx('error');
-      g.msg(`Not enough credits to rebuild the next module.`, '#ff9a5e');
+    if (repairCost(g) <= 0) return;
+    // A repair bay of your own does it for nothing.
+    if (g.ownBase()?.count('repairbay')) {
+      g.player.restore();
+      audio.sfx('repair');
+      g.msg('Repaired.', '#9be37a');
+      this.renderPanel();
       return;
     }
+    if (g.cargo.credits <= 0) return;
+    // Patch everything, or share out what the money covers.
+    const cost = Math.ceil(g.player.repairWith(g.cargo.credits, REPAIR_PER_HP));
+    if (cost <= 0) return;
     g.cargo.credits -= cost;
     audio.sfx('repair');
     g.msg(`Repaired for ${cost} cr`, '#9be37a');

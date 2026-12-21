@@ -1,11 +1,9 @@
 import { CELL } from '../game/constants';
-import { MODULES } from '../game/modules';
+import { MODULES, moduleDef } from '../game/modules';
 import type { ModuleCell, PlacedModule } from '../game/ship';
-import type { PieceRef } from '../game/entities';
 import type { FactionId, ModuleType } from '../game/types';
 import { ART_SCALE, coarse, freeCanvas } from '../core/platform';
 import { drawGlow } from './glow';
-import { claimSlot } from './pieces';
 import { fbm, hash2, hashStr, hex, makeCanvas, mix, prng, rgb, shade, type RGB } from './noise';
 
 /**
@@ -197,53 +195,6 @@ export function freeShipSprite(s: ShipSprite): void {
   freeCanvas(s.base);
   freeCanvas(s.emissive);
   freeCanvas(s.damage);
-}
-
-/**
- * A module torn off a ship: its cell copied out of the ship's sprite (as it looked before the loss) into a
- * pool canvas, inside a ragged edge, for a tumbling `piece` particle. Its centre is the module's cell centre.
- * Null if that sprite isn't cached (the ship hasn't been on screen lately): not worth generating for a piece
- * nobody would see.
- */
-export function moduleChunk(cells: ModuleCell[], style: ArtStyle, cell: ModuleCell): PieceRef | null {
-  const s = cache.get(keyOf(cells, style, 0));
-  if (!s) return null;
-  const half = H + 3;
-  const { index, g, gen, px } = claimSlot();
-  const k = Math.min(PX, px / (half * 2));
-  const pp = Math.ceil(half * 2 * k);
-  const cx = cell.x * CELL;
-  const cy = cell.y * CELL;
-  g.setTransform(k, 0, 0, k, pp / 2 - cx * k, pp / 2 - cy * k);
-  // A ragged square: the plating tears a little inside and outside the cell edge.
-  const rnd = prng(hashStr(`${cell.x},${cell.y},${gen}`));
-  g.beginPath();
-  const n = 7;
-  for (let side = 0; side < 4; side++) {
-    for (let i = 0; i < n; i++) {
-      const t = -1 + (2 * i) / n;
-      const j = (rnd() - 0.4) * 4;
-      const [x, y] = [
-        [t * H, -H - j],
-        [H + j, t * H],
-        [-t * H, H + j],
-        [-H - j, -t * H],
-      ][side];
-      if (side === 0 && i === 0) g.moveTo(cx + x, cy + y);
-      else g.lineTo(cx + x, cy + y);
-    }
-  }
-  g.closePath();
-  g.fillStyle = '#fff';
-  g.fill();
-  g.globalCompositeOperation = 'source-in';
-  g.drawImage(s.base, s.ox, s.oy, s.w, s.h);
-  // Scorched where it tore.
-  g.globalCompositeOperation = 'source-atop';
-  g.fillStyle = 'rgba(12,10,8,0.35)';
-  g.fillRect(cx - half, cy - half, half * 2, half * 2);
-  g.globalCompositeOperation = 'source-over';
-  return { slot: index, gen, pw: pp, ph: pp, w: half * 2, h: half * 2 };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1399,6 +1350,286 @@ const MODULE_ART: Record<ModuleType, ArtFn> = {
     s.shields.push({ x: cx, y: cy });
   },
 
+  // ------------------------------------------------------------------------------------ station modules
+
+  hub(g, e, pal, _r, _o, s, cx, cy) {
+    // A docking ring round a squat command block.
+    raisedPlate(g, -9.4, -9.4, 18.8, 18.8, 4.2, shade(pal.base, 0.02));
+    g.fillStyle = '#090b10';
+    g.beginPath();
+    g.arc(0, 0, 8.2, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = metalGrad(g, -8, -8, 8, 8, shade(pal.base, 0.25));
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.arc(0, 0, 7, 0, Math.PI * 2);
+    g.stroke();
+    // Docking clamps on the ring.
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      g.save();
+      g.rotate(a);
+      g.fillStyle = rgb(pal.paint, 0.95);
+      g.fillRect(5.6, -1.1, 3, 2.2);
+      g.fillStyle = 'rgba(0,0,0,0.45)';
+      g.fillRect(5.6, 0.6, 3, 0.5);
+      g.restore();
+    }
+    raisedPlate(g, -4.4, -4.4, 8.8, 8.8, 2, shade(pal.base, 0.2));
+    windows(e, g, pal, [[-2.2, -2.2], [0, -2.2], [2.2, -2.2], [-2.2, 2.2], [0, 2.2], [2.2, 2.2]], 1, 0.7);
+    if (pal.lit) {
+      e.strokeStyle = pal.trim;
+      e.globalAlpha = 0.45;
+      e.lineWidth = 0.4;
+      e.beginPath();
+      e.arc(0, 0, 7.9, 0, Math.PI * 2);
+      e.stroke();
+      e.globalAlpha = 1;
+    }
+    s.reactors.push({ x: cx, y: cy });
+  },
+
+  truss(g, _e, pal, r, open) {
+    // Girders to every neighbour, cross-braced.
+    const c = shade(pal.base, -0.1);
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(-H, -H, CELL, CELL);
+    const beams: [number, number][] = [];
+    if (!open.front) beams.push([H, 0]);
+    if (!open.back) beams.push([-H, 0]);
+    if (!open.up) beams.push([0, -H]);
+    if (!open.down) beams.push([0, H]);
+    if (!beams.length) beams.push([H, 0], [-H, 0]);
+    for (const [x, y] of beams) pipe(g, 0, 0, x, y, 2.4, c);
+    g.strokeStyle = rgb(shade(c, 0.2), 0.7);
+    g.lineWidth = 0.5;
+    g.beginPath();
+    g.moveTo(-7, -7);
+    g.lineTo(7, 7);
+    g.moveTo(7, -7);
+    g.lineTo(-7, 7);
+    g.stroke();
+    g.strokeStyle = rgb(shade(c, -0.3), 0.9);
+    g.strokeRect(-7, -7, 14, 14);
+    raisedPlate(g, -2.4, -2.4, 4.8, 4.8, 1, shade(pal.base, 0.15));
+    if (r() < 0.5) rivet(g, 0, 0, 0.5);
+  },
+
+  bulwark(g, _e, pal, r) {
+    raisedPlate(g, -9.6, -9.6, 19.2, 19.2, 2.4, shade(pal.base, -0.15));
+    // Rock-cut slabs, set like masonry.
+    const rows = 3;
+    for (let i = 0; i < rows; i++) {
+      const y = -8.4 + i * 5.8;
+      const off = i % 2 ? 2.8 : 0;
+      for (let x = -8.4 - off; x < 8.4; x += 5.6) {
+        const x0 = Math.max(-8.4, x);
+        const x1 = Math.min(8.4, x + 5.2);
+        if (x1 - x0 < 1) continue;
+        raisedPlate(g, x0, y, x1 - x0, 5.2, 0.8, shade(hex('#5a5650'), (r() - 0.5) * 0.25));
+      }
+    }
+  },
+
+  silo(g, _e, pal) {
+    raisedPlate(g, -9.2, -9.2, 18.4, 18.4, 3, shade(pal.base, -0.05));
+    // A domed tank, banded.
+    const rg = g.createRadialGradient(-2.6, -2.6, 0.5, 0, 0, 8.4);
+    rg.addColorStop(0, rgb(shade(hex('#8a7a62'), 0.45)));
+    rg.addColorStop(0.55, rgb(hex('#6b5a44')));
+    rg.addColorStop(1, rgb(shade(hex('#6b5a44'), -0.6)));
+    g.fillStyle = rg;
+    g.beginPath();
+    g.arc(0, 0, 7.8, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(10,8,6,0.85)';
+    g.lineWidth = 0.5;
+    for (const k of [7.8, 5.2, 2.6]) {
+      g.beginPath();
+      g.arc(0, 0, k, 0, Math.PI * 2);
+      g.stroke();
+    }
+    g.fillStyle = rgb(pal.paint, 0.9);
+    g.fillRect(-7.6, -0.6, 2.4, 1.2);
+    g.fillRect(5.2, -0.6, 2.4, 1.2);
+  },
+
+  solar(g, e, pal) {
+    // A spine with collector panels either side.
+    g.fillStyle = 'rgba(0,0,0,0.5)';
+    g.fillRect(-9.4, -9.4, 18.8, 18.8);
+    pipe(g, 0, -H, 0, H, 1.6, shade(pal.base, 0));
+    for (const sx of [-1, 1]) {
+      const x0 = sx < 0 ? -9.2 : 1.4;
+      g.fillStyle = '#0a1830';
+      g.fillRect(x0, -9.2, 7.8, 18.4);
+      const lg = g.createLinearGradient(x0, -9.2, x0 + 7.8, 9.2);
+      lg.addColorStop(0, 'rgba(120,180,255,0.35)');
+      lg.addColorStop(0.5, 'rgba(40,80,150,0.15)');
+      lg.addColorStop(1, 'rgba(10,20,40,0.1)');
+      g.fillStyle = lg;
+      g.fillRect(x0, -9.2, 7.8, 18.4);
+      g.strokeStyle = 'rgba(150,190,230,0.35)';
+      g.lineWidth = 0.25;
+      for (let i = 1; i < 6; i++) {
+        g.beginPath();
+        g.moveTo(x0, -9.2 + (i * 18.4) / 6);
+        g.lineTo(x0 + 7.8, -9.2 + (i * 18.4) / 6);
+        g.stroke();
+      }
+      g.beginPath();
+      g.moveTo(x0 + 3.9, -9.2);
+      g.lineTo(x0 + 3.9, 9.2);
+      g.stroke();
+      if (pal.lit) {
+        e.fillStyle = '#5aa8ff';
+        e.globalAlpha = 0.12;
+        e.fillRect(x0, -9.2, 7.8, 18.4);
+        e.globalAlpha = 1;
+      }
+    }
+  },
+
+  refinery(g, e, pal, _r, _o, s, cx, cy) {
+    raisedPlate(g, -9.2, -9.2, 18.4, 18.4, 3, shade(pal.base, -0.08));
+    // Two smelting stacks and a crucible glowing between them.
+    for (const [x, y] of [[-4.6, -4.6], [4.6, 4.6]] as [number, number][]) {
+      g.fillStyle = cylGrad(g, x - 2.6, y, x + 2.6, y, hex('#5a4a3a'));
+      g.beginPath();
+      g.arc(x, y, 2.8, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#0a0806';
+      g.beginPath();
+      g.arc(x, y, 1.6, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = '#120a06';
+    g.fillRect(-3, 1.4, 4.8, 4.8);
+    const rg = g.createRadialGradient(-0.6, 3.8, 0.2, -0.6, 3.8, 2.6);
+    rg.addColorStop(0, pal.lit ? '#fff2c0' : '#3a3028');
+    rg.addColorStop(0.5, pal.lit ? '#ff8a2a' : '#2a2018');
+    rg.addColorStop(1, '#1a0a04');
+    g.fillStyle = rg;
+    g.fillRect(-2.6, 1.8, 4, 4);
+    pipe(g, 4.6, -6, 4.6, 1.6, 1.2, hex('#6a5a48'));
+    vents(g, -7.6, 1.6, 3.4, 5.6, 4, true);
+    if (pal.lit) {
+      e.fillStyle = '#ff9a3a';
+      e.globalAlpha = 0.75;
+      e.fillRect(-2.2, 2.2, 3.2, 3.2);
+      e.globalAlpha = 1;
+    }
+    s.lens.push({ x: cx - 0.6, y: cy + 3.8 });
+  },
+
+  dronebay(g, e, pal) {
+    raisedPlate(g, -9.2, -9.2, 18.4, 18.4, 3, shade(pal.base, 0.02));
+    // A hangar mouth with hazard-striped doors.
+    g.fillStyle = '#05070a';
+    g.fillRect(-6.4, -5, 12.8, 10);
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = i % 2 ? '#1a1a1a' : rgb(hex('#e3a72f'), 0.9);
+      g.fillRect(-6.4 + i * 2.13, -6.6, 2.13, 1.4);
+      g.fillRect(-6.4 + i * 2.13, 5.2, 2.13, 1.4);
+    }
+    // A drone parked in the bay.
+    g.fillStyle = metalGrad(g, -2, -2, 2, 2, shade(pal.base, 0.3));
+    g.beginPath();
+    g.moveTo(3, 0);
+    g.lineTo(-2, -2.4);
+    g.lineTo(-1, 0);
+    g.lineTo(-2, 2.4);
+    g.closePath();
+    g.fill();
+    if (pal.lit) {
+      e.fillStyle = '#7dffb2';
+      e.globalAlpha = 0.6;
+      e.fillRect(-6, -4.6, 0.6, 9.2);
+      e.fillRect(5.4, -4.6, 0.6, 9.2);
+      e.globalAlpha = 1;
+    }
+  },
+
+  yard(g, e, pal) {
+    // Two gantry rails with a cradle between them.
+    g.fillStyle = 'rgba(0,0,0,0.5)';
+    g.fillRect(-9.6, -9.6, 19.2, 19.2);
+    for (const y of [-7.4, 7.4]) {
+      g.fillStyle = cylGrad(g, 0, y - 1.6, 0, y + 1.6, shade(pal.base, 0.05));
+      g.fillRect(-9.6, y - 1.6, 19.2, 3.2);
+      for (let x = -8; x <= 8; x += 4) {
+        g.fillStyle = 'rgba(6,8,10,0.8)';
+        g.fillRect(x - 0.2, y - 1.6, 0.4, 3.2);
+      }
+    }
+    g.strokeStyle = rgb(hex('#e3c05a'), 0.85);
+    g.lineWidth = 0.9;
+    for (const x of [-4, 3.5]) {
+      g.beginPath();
+      g.moveTo(x, -6);
+      g.lineTo(x, 6);
+      g.stroke();
+    }
+    g.strokeStyle = 'rgba(120,130,140,0.5)';
+    g.lineWidth = 0.35;
+    g.beginPath();
+    for (let y = -5; y <= 5; y += 2.5) {
+      g.moveTo(-4, y);
+      g.lineTo(3.5, y);
+    }
+    g.stroke();
+    if (pal.lit) {
+      e.fillStyle = '#ffe08a';
+      for (const [x, y] of [[-9, -7.4], [9, -7.4], [-9, 7.4], [9, 7.4]] as [number, number][]) {
+        e.globalAlpha = 0.85;
+        e.fillRect(x - 0.4, y - 0.4, 0.8, 0.8);
+      }
+      e.globalAlpha = 1;
+    }
+  },
+
+  repairbay(g, e, pal, _r, _o, s, cx, cy) {
+    raisedPlate(g, -9.2, -9.2, 18.4, 18.4, 3, shade(pal.base, 0));
+    // Four manipulator arms folded round a lit cradle.
+    g.fillStyle = '#07090c';
+    g.beginPath();
+    g.arc(0, 0, 4.6, 0, Math.PI * 2);
+    g.fill();
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      g.save();
+      g.rotate(a);
+      pipe(g, 4.4, 0, 8, -2.2, 1.1, hex('#6a7480'));
+      g.fillStyle = rgb(pal.paint, 0.9);
+      g.fillRect(7.4, -3, 1.4, 1.6);
+      g.restore();
+    }
+    g.strokeStyle = 'rgba(143,227,255,0.6)';
+    g.lineWidth = 0.6;
+    g.beginPath();
+    g.moveTo(-2, 0);
+    g.lineTo(2, 0);
+    g.moveTo(0, -2);
+    g.lineTo(0, 2);
+    g.stroke();
+    s.shields.push({ x: cx, y: cy });
+    void e;
+  },
+
+  market(g, e, pal, r) {
+    raisedPlate(g, -9.2, -9.2, 18.4, 18.4, 3, shade(pal.base, 0.05));
+    // Stacked cargo containers and a lit concourse.
+    const colors = ['#8a3a2a', '#3a5a7a', '#7a6a2a', '#4a6a3a', '#6a3a6a'];
+    for (let i = 0; i < 4; i++) {
+      const x = -8 + (i % 2) * 4.4;
+      const y = -8 + Math.floor(i / 2) * 4.2;
+      raisedPlate(g, x, y, 4, 3.8, 0.4, hex(colors[Math.floor(r() * colors.length)]));
+    }
+    raisedPlate(g, 1.6, -8.4, 6.8, 16.8, 1.6, shade(pal.base, 0.18));
+    windows(e, g, pal, [[5, -6], [5, -3.6], [5, -1.2], [5, 1.2], [5, 3.6], [5, 6]], 1.4, 1);
+    vents(g, -8, 1, 8, 6.4, 5);
+  },
+
   reactor(g, e, pal, _r, open, s, cx, cy) {
     raisedPlate(g, -9, -9, 18, 18, 3.4, shade(pal.base, -0.06));
     // Coolant lines to neighbouring modules.
@@ -1958,7 +2189,10 @@ export function drawShipArt(ctx: Ctx, cells: ModuleCell[], style: ArtStyle, o: S
     const m = mods?.find((mm) => mm.x * CELL === tr.x && mm.y * CELL === tr.y);
     let ang = 0;
     if (o.aim) ang = Math.atan2(o.aim.y - tr.y, o.aim.x - tr.x);
-    if (m && (m.pulse || tr.type === 'pointdef')) {
+    if (m?.down) {
+      // Knocked out: the turret hangs where it last pointed.
+      ang = m.turret ?? 0;
+    } else if (m && (m.pulse || tr.type === 'pointdef')) {
       // A beam mid-pulse points where it's burning; point defense tracks its own targets (see combat.ts).
       ang = m.turret ?? 0;
     } else if (m) {
@@ -2001,6 +2235,9 @@ export function drawShipArt(ctx: Ctx, cells: ModuleCell[], style: ArtStyle, o: S
       if (s.stern && blink > 1.3 && blink < 1.38) drawGlow(ctx, '#ffffff', s.stern.x, s.stern.y, 8, 1, 0.9);
     }
   }
+  ctx.globalCompositeOperation = prev;
+  if (mods) for (const m of mods) if (m.down) drawOffline(ctx, m, t, alive);
+  ctx.globalCompositeOperation = 'lighter';
   if (o.flash && o.flash > 0) {
     ctx.globalAlpha = Math.min(0.85, o.flash * 7);
     ctx.drawImage(s.base, s.ox, s.oy, s.w, s.h);
@@ -2008,6 +2245,29 @@ export function drawShipArt(ctx: Ctx, cells: ModuleCell[], style: ArtStyle, o: S
   }
   ctx.globalCompositeOperation = prev;
   return s;
+}
+
+/**
+ * A knocked-out module: its cell blacked and scorched over (lights and all), with an ember that gutters in the
+ * breach. It brightens back as it's patched towards coming online.
+ */
+function drawOffline(ctx: Ctx, m: PlacedModule, t: number, alive: boolean): void {
+  const cx = m.x * CELL;
+  const cy = m.y * CELL;
+  const fix = Math.min(1, m.hp / Math.max(1, moduleDef(m.type, m.mk ?? 1).hp * 0.35));
+  const g = ctx.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, H * 1.25);
+  g.addColorStop(0, `rgba(4,3,2,${0.9 - fix * 0.35})`);
+  g.addColorStop(0.6, `rgba(16,11,8,${0.75 - fix * 0.3})`);
+  g.addColorStop(1, 'rgba(20,14,10,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(cx - H - 2, cy - H - 2, H * 2 + 4, H * 2 + 4);
+  if (!alive) return;
+  const seed = (m.x * 7.1 + m.y * 3.7) % 6.28;
+  const flick = 0.5 + 0.5 * Math.sin(t * 9 + seed) * Math.sin(t * 3.3 + seed * 2);
+  const prev = ctx.globalCompositeOperation;
+  ctx.globalCompositeOperation = 'lighter';
+  drawGlow(ctx, '#ff7a2a', cx + Math.sin(seed) * 3, cy + Math.cos(seed) * 3, 6, 0.25 + flick * 0.45, 0.6);
+  ctx.globalCompositeOperation = prev;
 }
 
 /** Faction colour used for a style's trim, for callers that need it. */

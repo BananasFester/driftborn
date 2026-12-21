@@ -29,6 +29,7 @@ const ICONS = {
   pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
   journal: '<svg viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8h7M8 12h7" stroke="currentColor" stroke-width="2"/></svg>',
   build: '<svg viewBox="0 0 24 24"><path d="M14.5 3.5a5 5 0 0 0-6.3 6.3L3 15l3 3 0 0 3 3 5.2-5.2a5 5 0 0 0 6.3-6.3l-3 3-3-1-1-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  fleet: '<svg viewBox="0 0 24 24"><path d="M12 3l4 6h-8zM6 11l3 5H3zM18 11l3 5h-6zM12 15l3 5H9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   zoomOut: '<svg viewBox="0 0 24 24"><path d="M5 12h14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
   zoomIn: '<svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>',
   fullscreen: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
@@ -62,6 +63,7 @@ export class TouchControls {
         <button class="t-btn" data-t="pause" aria-label="Pause">${ICONS.pause}</button>
         <button class="t-btn" data-t="journal" aria-label="Journal">${ICONS.journal}</button>
         <button class="t-btn t-build" data-t="build" aria-label="Build">${ICONS.build}<span>BUILD</span></button>
+        <button class="t-btn t-build" data-t="fleet" aria-label="Fleet and stations">${ICONS.fleet}<span>FLEET</span></button>
         <button class="t-btn" data-t="zoomOut" aria-label="Zoom out">${ICONS.zoomOut}</button>
         <button class="t-btn" data-t="zoomIn" aria-label="Zoom in">${ICONS.zoomIn}</button>
         <button class="t-btn" data-t="fullscreen" aria-label="Fullscreen">${ICONS.fullscreen}</button>
@@ -151,6 +153,9 @@ export class TouchControls {
         break;
       case 'build':
         g.tryBuild();
+        break;
+      case 'fleet':
+        g.ui.openCommand();
         break;
       case 'zoomIn':
         g.zoomBy(1.2);

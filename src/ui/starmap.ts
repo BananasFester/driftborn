@@ -186,13 +186,21 @@ export class StarMap {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
-    for (const id of ['haven', 'gallows']) {
-      const st = g.station(id);
+    for (const st of [g.station('haven'), g.station('gallows'), ...g.bases.map((b) => b.dock)]) {
       if (!st) continue;
       const [x, y] = S(st.pos);
       ctx.fillStyle = FACTIONS[st.faction].color;
-      ctx.fillRect(x - 4, y - 4, 8, 8);
-      if (k > 1 / 400) ctx.fillText(st.name, x, y + 14);
+      if (st.hulk) {
+        // Your own: a diamond.
+        ctx.beginPath();
+        ctx.moveTo(x, y - 6);
+        ctx.lineTo(x + 6, y);
+        ctx.lineTo(x, y + 6);
+        ctx.lineTo(x - 6, y);
+        ctx.closePath();
+        ctx.fill();
+      } else ctx.fillRect(x - 4, y - 4, 8, 8);
+      if (k > 1 / 400 || st.hulk) ctx.fillText(st.name, x, y + 14);
     }
 
     // Sites.

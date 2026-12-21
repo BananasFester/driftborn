@@ -8,8 +8,8 @@
  * Reaver packs: a wingman hangs back until the ship ahead of it is destroyed (or it's shot, or this many seconds
  * pass), so the player meets a pack one ship at a time.
  *
- * Field repair: MOTH patches the player's hull between fights. It waits until nothing has hit you for a few
- * seconds; a station repairs the rest at once.
+ * Field repair: MOTH patches the player's hull between fights, knocked-out modules included. It waits until
+ * nothing has hit you for a few seconds; a station repairs the rest at once.
  */
 export const BALANCE = {
   /** How often NPC weapons fire, relative to the same weapon on the player's ship. */
@@ -32,4 +32,8 @@ export const BALANCE = {
   repairDelay: 6,
   /** Hull restored per second during field repair, as a share of max hull. */
   repairRate: 0.012,
+  /** A knocked-out module comes back online once it's patched to this share of its hit points. */
+  onlineAt: 0.35,
+  /** A hit on a knocked-out module carries on into the module behind it at this share: the wreckage soaks the rest. */
+  passThrough: 0.5,
 };

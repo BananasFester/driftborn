@@ -89,15 +89,25 @@ export function render(game: Game, dt: number): void {
   for (const st of game.stations) {
     if (!onScreen(st.pos.x, st.pos.y, st.radius * 1.5 + 200)) continue;
     const color = FACTIONS[st.faction].color;
-    drawStationArt(ctx, st, color, time);
+    // A station of the player's is drawn as the ship it's built as (with the other ships); only its label here.
+    if (!st.hulk) drawStationArt(ctx, st, color, time);
     if (game.cinematic) continue;
+    const below = st.hulk ? st.hulk.stats.radius + 22 : st.radius * 1.5 + 18;
     ctx.fillStyle = color;
     ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
-    ctx.fillText(st.name, st.pos.x, st.pos.y + st.radius * 1.5 + 18);
+    ctx.fillText(st.name, st.pos.x, st.pos.y + below);
     ctx.font = '12px "Segoe UI", system-ui, sans-serif';
     ctx.globalAlpha = 0.7;
-    ctx.fillText(`${FACTIONS[st.faction].name} · ${game.rep.standing(st.faction)}`, st.pos.x, st.pos.y + st.radius * 1.5 + 35);
+    ctx.fillText(st.hulk ? 'Your station' : `${FACTIONS[st.faction].name} · ${game.rep.standing(st.faction)}`, st.pos.x, st.pos.y + below + 17);
     ctx.globalAlpha = 1;
+    const h = st.hulk;
+    if (h && h.hull < h.stats.maxHull) {
+      const w = 80;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(st.pos.x - w / 2 - 1, st.pos.y + below + 25, w + 2, 6);
+      ctx.fillStyle = color;
+      ctx.fillRect(st.pos.x - w / 2, st.pos.y + below + 26, (w * h.hull) / h.stats.maxHull, 4);
+    }
   }
 
   for (const r of game.rocks) if (onScreen(r.pos.x, r.pos.y, r.radius * 1.4)) drawRockArt(ctx, r, time);
@@ -117,7 +127,7 @@ export function render(game: Game, dt: number): void {
   }
   for (const s of game.ships) {
     if (game.cinematic) break;
-    if (s.dead || s.isPlayer || dist(s.pos, player.pos) > 900 || !onScreen(s.pos.x, s.pos.y, s.stats.radius + 60)) continue;
+    if (s.dead || s.isPlayer || s.anchored || (s.drone && s.faction === 'player') || dist(s.pos, player.pos) > 900 || !onScreen(s.pos.x, s.pos.y, s.stats.radius + 60)) continue;
     const color = FACTIONS[s.faction].color;
     const w = 44;
     const y = s.pos.y - s.stats.radius - 18;
@@ -311,11 +321,11 @@ function drawShip(ctx: CanvasRenderingContext2D, game: Game, s: Ship): void {
   ctx.translate(s.pos.x, s.pos.y);
   ctx.rotate(s.angle);
   const aim = s.aim && game.time - s.aimAt < 1.5 ? rotate(sub(s.aim, s.pos), -s.angle) : null;
-  drawShipArt(ctx, s.modules, s.faction, {
+  drawShipArt(ctx, s.design, s.faction, {
     time: game.time,
     thrust: Math.max(0, s.control.thrust),
     aim,
-    modules: s.modules,
+    modules: s.parts,
     flash: s.hitFlash,
     damage: 1 - s.hull / Math.max(1, s.stats.maxHull),
   });

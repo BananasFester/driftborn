@@ -1,9 +1,11 @@
 import { Vec, vec, add, rotate, sub, fromAngle, len, clamp, wrapAngle } from '../core/vec';
 import { CELL, GRID_LIMIT, MAX_SPEED, SPACE_DRAG } from './constants';
+import { BALANCE } from './balance';
 import { defOf, weaponDps, type Mk } from './modules';
 import type { FactionId, ModuleType } from './types';
 import type { AIState } from './ai';
 import type { TemplateId } from './templates';
+import { HULLS, STATION_LIMIT, type HullClass } from './hulls';
 
 export interface ModuleCell {
   x: number;
@@ -20,8 +22,13 @@ export const copyCell = ({ x, y, type, mk }: ModuleCell): ModuleCell => (mk && m
 export const maxHp = (c: ModuleCell): number => defOf(c).hp;
 
 export interface PlacedModule extends ModuleCell {
-  /** Hit points left. At 0 the module is destroyed and breaks off. */
+  /**
+   * Hit points left. At 0 the module is knocked offline: it stays on the ship, scorched, and does nothing until
+   * it's patched back up to `BALANCE.onlineAt` of its hit points.
+   */
   hp: number;
+  /** Knocked out (see Ship.offline). */
+  down?: boolean;
   cooldown: number;
   /** The cooldown the module's last shot set (NPCs reload slower than the weapon's own), for the turret's recoil. */
   fired?: number;
@@ -135,9 +142,9 @@ export function isConnected(cells: ModuleCell[]): boolean {
 
 const sameCell = (a: ModuleCell, x: number, y: number) => a.x === x && a.y === y;
 
-/** A free cell inside the build grid that touches an existing module. */
-export function canAttach(cells: ModuleCell[], x: number, y: number): boolean {
-  if (Math.abs(x) > GRID_LIMIT || Math.abs(y) > GRID_LIMIT) return false;
+/** A free cell inside the build grid (out to `limit` cells from the core) that touches an existing module. */
+export function canAttach(cells: ModuleCell[], x: number, y: number, limit = GRID_LIMIT): boolean {
+  if (Math.abs(x) > limit || Math.abs(y) > limit) return false;
   const set = new Set(cells.map((c) => cellKey(c.x, c.y)));
   if (set.has(cellKey(x, y))) return false;
   return DIRS.some(([dx, dy]) => set.has(cellKey(x + dx, y + dy)));
@@ -164,9 +171,14 @@ export class Ship {
    * keep it, and a station rebuilds what's missing from it.
    */
   design: ModuleCell[] = [];
-  /** The modules still attached, each with its own hit points. Always connected to the core. */
+  /** The working modules, each with its own hit points. Everything the ship does comes from these. */
   modules: PlacedModule[] = [];
-  /** Computed from the attached modules, except `maxHull`, which counts the whole design. */
+  /**
+   * Modules knocked out: still bolted on (they're hit, drawn and carry cargo), but they add nothing until
+   * they're patched back up. A hit on one carries on into the module behind it, towards the core.
+   */
+  offline: PlacedModule[] = [];
+  /** Computed from the working modules, except `maxHull` (the whole design) and `cargo` (offline holds still hold). */
   stats: ShipStats;
   shield: number;
   shieldDelay = 0;
@@ -198,6 +210,10 @@ export class Ship {
   drone = false;
   /** The design it was built from, for NPCs (see templates.ts). */
   template: TemplateId | null = null;
+  /** How big a frame it has (see hulls.ts): its build grid. */
+  hullClass: HullClass = 0;
+  /** A station (one of the player's): it never moves, and its hub can't be destroyed. */
+  anchored = false;
 
   constructor(name: string, faction: FactionId, pos: Vec, cells: ModuleCell[]) {
     this.name = name;
@@ -209,28 +225,47 @@ export class Ship {
     this.shield = this.stats.maxShield;
   }
 
-  /** Hit points left across the attached modules. */
+  /** How far from the core the ship can be built out, in cells. */
+  get gridLimit(): number {
+    return this.anchored ? STATION_LIMIT : HULLS[this.hullClass].limit;
+  }
+
+  /** Hit points left across every module, offline ones included. */
   get hull(): number {
-    return this.modules.reduce((n, m) => n + m.hp, 0);
+    let n = 0;
+    for (const m of this.modules) n += m.hp;
+    for (const m of this.offline) n += m.hp;
+    return n;
   }
 
-  /** The attached modules' cells. */
+  /** Every module on the ship, working or not. */
+  get parts(): PlacedModule[] {
+    return this.offline.length ? [...this.modules, ...this.offline] : this.modules;
+  }
+
+  /** The design's cells (every module is always attached). */
   get cells(): ModuleCell[] {
-    return this.modules.map(copyCell);
+    return this.design.map(copyCell);
   }
 
-  /** Designed modules that have been shot off. */
-  get missing(): ModuleCell[] {
-    return this.design.filter((c) => !this.moduleAt(c.x, c.y));
-  }
-
-  /** True if any attached module is below full health. */
+  /** True if any module is below full health. */
   get damaged(): boolean {
-    return this.modules.some((m) => m.hp < maxHp(m));
+    return this.offline.length > 0 || this.modules.some((m) => m.hp < maxHp(m));
   }
 
+  /** A working module at a cell. */
   moduleAt(x: number, y: number): PlacedModule | undefined {
     return this.modules.find((m) => sameCell(m, x, y));
+  }
+
+  /** Any module at a cell, working or offline. */
+  partAt(x: number, y: number): PlacedModule | undefined {
+    return this.moduleAt(x, y) ?? this.offline.find((m) => sameCell(m, x, y));
+  }
+
+  /** True while the module is still on this ship (working or offline). */
+  holds(m: PlacedModule): boolean {
+    return this.modules.includes(m) || this.offline.includes(m);
   }
 
   designAt(x: number, y: number): ModuleCell | undefined {
@@ -245,12 +280,50 @@ export class Ship {
   private computeStats(): ShipStats {
     const s = computeStats(this.modules);
     s.maxHull = this.design.reduce((n, c) => n + maxHp(c), 0);
+    // A knocked-out hold still holds what's in it, so nothing spills.
+    s.cargo = this.design.reduce((n, c) => n + (defOf(c).cargo ?? 0), 0);
     return s;
   }
 
   private refresh(): void {
     this.stats = this.computeStats();
     this.shield = Math.min(this.shield, this.stats.maxShield);
+    this.depth = null;
+  }
+
+  /** Steps from each cell to the core through the design (see inward). Rebuilt when the layout changes. */
+  private depth: Map<string, number> | null = null;
+
+  /**
+   * Where a hit on an offline module carries on to: its neighbour one step nearer the core (a working one if
+   * there's a choice). The core is never offline, so a chain of these always ends somewhere that can take it.
+   */
+  private inward(m: PlacedModule): PlacedModule | null {
+    if (!this.depth) {
+      const set = new Set(this.design.map((c) => cellKey(c.x, c.y)));
+      const depth = new Map<string, number>([[cellKey(0, 0), 0]]);
+      const queue: [number, number][] = [[0, 0]];
+      for (let i = 0; i < queue.length; i++) {
+        const [x, y] = queue[i];
+        const d = depth.get(cellKey(x, y))!;
+        for (const [dx, dy] of DIRS) {
+          const k = cellKey(x + dx, y + dy);
+          if (set.has(k) && !depth.has(k)) {
+            depth.set(k, d + 1);
+            queue.push([x + dx, y + dy]);
+          }
+        }
+      }
+      this.depth = depth;
+    }
+    const here = this.depth.get(cellKey(m.x, m.y)) ?? 1;
+    let best: PlacedModule | null = null;
+    for (const [dx, dy] of DIRS) {
+      const n = this.partAt(m.x + dx, m.y + dy);
+      if (!n || (this.depth.get(cellKey(n.x, n.y)) ?? 99) >= here) continue;
+      if (!best || (best.down && !n.down)) best = n;
+    }
+    return best ?? this.moduleAt(0, 0) ?? null;
   }
 
   /**
@@ -258,35 +331,49 @@ export class Ship {
    * points; new ones arrive at full health.
    */
   setModules(cells: ModuleCell[]): void {
-    const old = new Map(this.modules.map((m) => [cellKey(m.x, m.y), m]));
+    const old = new Map(this.parts.map((m) => [cellKey(m.x, m.y), m]));
     this.design = cells.map(copyCell);
-    this.modules = this.design.map((c) => {
+    const all = this.design.map((c) => {
       const prev = old.get(cellKey(c.x, c.y));
       return prev && prev.type === c.type && (prev.mk ?? 1) === (c.mk ?? 1) ? prev : { ...c, hp: maxHp(c), cooldown: 0 };
     });
+    this.modules = all.filter((m) => !m.down);
+    this.offline = all.filter((m) => m.down);
     this.refresh();
   }
 
   /**
-   * Set which modules are attached, and their hit points (from a save). Entries outside the design, or cut off
-   * from the core, are dropped.
+   * Set the modules' hit points (from a save): `off` marks one knocked out. A designed module the save doesn't
+   * list (older saves dropped modules that had been shot off) comes back offline, at 0.
    */
-  setAttached(state: { x: number; y: number; hp: number }[]): void {
-    const hp = new Map(state.map((m) => [cellKey(m.x, m.y), m.hp]));
-    const kept = this.design.filter((c) => hp.has(cellKey(c.x, c.y)));
-    const linked = reachable(kept);
-    this.modules = kept
-      .filter((c) => linked.has(cellKey(c.x, c.y)))
-      .map((c) => ({ ...c, hp: clamp(hp.get(cellKey(c.x, c.y))!, 1, maxHp(c)), cooldown: 0 }));
+  setAttached(state: { x: number; y: number; hp: number; off?: boolean }[]): void {
+    const saved = new Map(state.map((m) => [cellKey(m.x, m.y), m]));
+    this.modules = [];
+    this.offline = [];
+    for (const c of this.design) {
+      const s = saved.get(cellKey(c.x, c.y));
+      const down = (c.x !== 0 || c.y !== 0) && (!s || !!s.off);
+      const hp = s ? clamp(s.hp, down ? 0 : 1, maxHp(c)) : 0;
+      const m: PlacedModule = { ...c, hp, cooldown: 0 };
+      if (down) {
+        m.down = true;
+        this.offline.push(m);
+      } else this.modules.push(m);
+    }
     if (!this.moduleAt(0, 0)) this.restore();
     this.refresh();
   }
 
-  /** Fit a module: added to the design and attached at full health (a shot-off one is rebuilt in place). */
+  /** What a save keeps of each module: its hit points, and whether it's knocked out. */
+  saveState(): { x: number; y: number; hp: number; off?: boolean }[] {
+    return this.parts.map(({ x, y, hp, down }) => (down ? { x, y, hp, off: true } : { x, y, hp }));
+  }
+
+  /** Fit a module: added to the design and attached at full health. */
   fit(cell: ModuleCell): void {
     if (!this.designAt(cell.x, cell.y)) this.design.push(copyCell(cell));
     const c = this.designAt(cell.x, cell.y)!;
-    if (!this.moduleAt(cell.x, cell.y)) this.modules.push({ ...c, hp: maxHp(c), cooldown: 0 });
+    if (!this.partAt(cell.x, cell.y)) this.modules.push({ ...c, hp: maxHp(c), cooldown: 0 });
     this.refresh();
   }
 
@@ -296,75 +383,77 @@ export class Ship {
     if (!c) return;
     if (mk > 1) c.mk = mk;
     else delete c.mk;
-    const m = this.moduleAt(x, y);
+    const m = this.partAt(x, y);
     if (m) {
       if (mk > 1) m.mk = mk;
       else delete m.mk;
       m.hp = maxHp(m);
+      this.bringOnline(m);
     }
     this.refresh();
   }
 
-  /** Take a module out of the design (and off the ship, if it's still attached). */
+  /** Take a module out of the design (and off the ship). */
   unfit(x: number, y: number): void {
     this.design = this.design.filter((c) => !sameCell(c, x, y));
     this.modules = this.modules.filter((m) => !sameCell(m, x, y));
+    this.offline = this.offline.filter((m) => !sameCell(m, x, y));
     this.refresh();
   }
 
-  /** Every designed module attached and at full health. */
+  /** Every designed module working and at full health. */
   restore(): void {
-    const cd = new Map(this.modules.map((m) => [cellKey(m.x, m.y), m.cooldown]));
+    const cd = new Map(this.parts.map((m) => [cellKey(m.x, m.y), m.cooldown]));
     this.modules = this.design.map((c) => ({ ...c, hp: maxHp(c), cooldown: cd.get(cellKey(c.x, c.y)) ?? 0 }));
+    this.offline = [];
     this.refresh();
   }
 
-  /** Scale every attached module's hit points to a share of its maximum. */
+  /** Scale every module's hit points to a share of its maximum (all working). */
   setHealth(frac: number): void {
+    for (const m of [...this.offline]) this.bringOnline(m);
     for (const m of this.modules) m.hp = Math.max(1, maxHp(m) * frac);
+    this.refresh();
+  }
+
+  private bringOnline(m: PlacedModule): void {
+    if (!m.down) return;
+    delete m.down;
+    this.offline = this.offline.filter((o) => o !== m);
+    this.modules.push(m);
   }
 
   /**
-   * Patch damaged modules with `amount` hit points, shared out by each module's size; nothing is rebuilt.
-   * Returns the hit points used.
+   * Patch damaged modules with `amount` hit points, shared out by each module's size. An offline module comes
+   * back online once it's patched to `BALANCE.onlineAt` of its hit points. Returns the hit points used.
    */
   heal(amount: number): number {
-    const hurt = this.modules.filter((m) => m.hp < maxHp(m));
+    const hurt = this.parts.filter((m) => m.hp < maxHp(m));
     const total = hurt.reduce((n, m) => n + maxHp(m), 0);
     let used = 0;
+    let woke = false;
     for (const m of hurt) {
       const max = maxHp(m);
       const add = Math.min(max - m.hp, (amount * max) / total);
       m.hp += add;
       used += add;
+      if (m.down && m.hp >= max * BALANCE.onlineAt - 1e-6) {
+        this.bringOnline(m);
+        woke = true;
+      }
     }
+    if (woke) this.refresh();
     return used;
   }
 
-  /** Hit points missing from the attached modules. */
+  /** Hit points missing across every module. */
   get wear(): number {
-    return this.modules.reduce((n, m) => n + maxHp(m) - m.hp, 0);
+    return this.parts.reduce((n, m) => n + maxHp(m) - m.hp, 0);
   }
 
-  /**
-   * A station's repair, paid for out of `credits`: damaged modules are patched first (`perHp` credits a hit
-   * point), then missing ones rebuilt at `price` each, nearest the core first, while the money lasts. Returns
-   * the credits spent.
-   */
-  repairWith(credits: number, perHp: number, price: (cell: ModuleCell) => number): number {
-    let spent = 0;
-    // Patch everything, or share out what there is.
-    if (this.wear > 0) spent += this.heal(credits / perHp) * perHp;
-    for (;;) {
-      const next = this.missing
-        .filter((c) => DIRS.some(([dx, dy]) => this.moduleAt(c.x + dx, c.y + dy)))
-        .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
-      if (!next || spent + price(next) > credits + 1e-6) break;
-      this.modules.push({ ...next, hp: maxHp(next), cooldown: 0 });
-      spent += price(next);
-    }
-    this.refresh();
-    return spent;
+  /** A station's repair, paid for out of `credits` at `perHp` a hit point. Returns the credits spent. */
+  repairWith(credits: number, perHp: number): number {
+    return this.wear > 0 ? this.heal(credits / perHp) * perHp : 0;
   }
 
   moduleWorldPos(m: ModuleCell): Vec {
@@ -377,7 +466,7 @@ export class Ship {
     const h = CELL / 2 + pad;
     let best: PlacedModule | null = null;
     let bd = Infinity;
-    for (const m of this.modules) {
+    for (const m of this.parts) {
       if (skip?.has(m)) continue;
       const dx = Math.abs(local.x - m.x * CELL);
       const dy = Math.abs(local.y - m.y * CELL);
@@ -405,11 +494,11 @@ export class Ship {
     return null;
   }
 
-  /** The attached module nearest a world point. */
+  /** The module (working or offline) nearest a world point. */
   moduleNear(p: Vec): PlacedModule {
     let best = this.modules[0];
     let bd = Infinity;
-    for (const m of this.modules) {
+    for (const m of this.parts) {
       const d = len(sub(this.moduleWorldPos(m), p));
       if (d < bd) {
         bd = d;
@@ -420,9 +509,9 @@ export class Ship {
   }
 
   /**
-   * Damage one module (after the shield takes its share). A module brought to 0 breaks off, and so does
-   * anything that was attached through it. The ship dies with its core. Overkill on a module is lost.
-   * Returns the modules that broke off (the core last, if it went).
+   * Damage one module (after the shield takes its share). A hit on an offline module carries on into the
+   * module behind it, towards the core, at `BALANCE.passThrough` of its strength. A module brought to 0 is knocked offline (it stays on the ship); the
+   * ship dies with its core. Overkill on a module is lost. Returns the modules knocked out (the core, if it went).
    */
   applyDamage(amount: number, from: Ship | null, now: number, at: PlacedModule | null): PlacedModule[] {
     if (this.dead) return [];
@@ -438,27 +527,40 @@ export class Ship {
       this.shield -= absorbed;
       amount -= absorbed;
     }
-    const m = at && this.modules.includes(at) ? at : this.moduleNear(this.pos);
-    if (amount <= 0 || !m) return [];
+    let m: PlacedModule | null = at && this.holds(at) ? at : this.moduleNear(this.pos);
+    if (m?.down) amount *= BALANCE.passThrough;
+    for (let i = 0; m?.down && i < 64; i++) m = this.inward(m);
+    if (amount <= 0 || !m || m.down) return [];
     m.hp -= amount;
     if (m.hp > 0) return [];
     m.hp = 0;
-    if (m.type === 'core') {
+    if (m.x === 0 && m.y === 0) {
+      // A station's hub is never destroyed: battered down to its last plate, it holds on until it's patched.
+      if (this.anchored) {
+        m.hp = 1;
+        return [];
+      }
       this.dead = true;
-      const lost = this.modules.filter((o) => o !== m);
-      this.modules = [];
-      return [...lost, m];
+      return [m];
     }
-    const rest = this.modules.filter((o) => o !== m);
-    const linked = reachable(rest);
-    const lost = [m, ...rest.filter((o) => !linked.has(cellKey(o.x, o.y)))];
-    this.modules = rest.filter((o) => linked.has(cellKey(o.x, o.y)));
+    m.down = true;
+    m.pulse = undefined;
+    this.modules = this.modules.filter((o) => o !== m);
+    this.offline.push(m);
     this.refresh();
-    return lost;
+    return [m];
   }
 
   update(dt: number): void {
     const s = this.stats;
+    if (this.anchored) {
+      this.vel.x = this.vel.y = 0;
+      for (const m of this.modules) if (m.cooldown > 0) m.cooldown -= dt;
+      if (this.shieldDelay > 0) this.shieldDelay -= dt;
+      else this.shield = Math.min(s.maxShield, this.shield + s.shieldRegen * dt);
+      this.hitFlash = Math.max(0, this.hitFlash - dt);
+      return;
+    }
     this.angle = wrapAngle(this.angle + clamp(this.control.turn, -1, 1) * s.turnRate * dt);
     const t = clamp(this.control.thrust, -1, 1);
     const a = t >= 0 ? s.accel * t : s.accel * 0.5 * t;

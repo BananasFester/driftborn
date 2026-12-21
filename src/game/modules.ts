@@ -53,8 +53,14 @@ export const RARITY: Record<Rarity, { label: string; color: string }> = {
 /** The colour of a module's rarity. */
 export const rarityColor = (type: ModuleType): string => RARITY[MODULES[type].rarity].color;
 
-export type Category = 'frame' | 'drive' | 'weapon' | 'system';
-export const CATEGORY_LABEL: Record<Category, string> = { frame: 'Frame', drive: 'Power & drive', weapon: 'Weapons', system: 'Systems' };
+export type Category = 'frame' | 'drive' | 'weapon' | 'system' | 'station';
+export const CATEGORY_LABEL: Record<Category, string> = {
+  frame: 'Frame',
+  drive: 'Power & drive',
+  weapon: 'Weapons',
+  system: 'Systems',
+  station: 'Station',
+};
 
 export interface ModuleDef {
   type: ModuleType;
@@ -78,6 +84,8 @@ export interface ModuleDef {
   mining?: { rate: number; range: number };
   /** Shoots down hostile missiles within `range`, one every `cooldown` seconds, each with `chance` to hit. */
   pointDefense?: { range: number; cooldown: number; chance: number };
+  /** Built only on a station of your own (and needs no blueprint). Its `cargo` is storage there. */
+  station?: boolean;
 }
 
 export const MODULES: Record<ModuleType, ModuleDef> = {
@@ -368,6 +376,149 @@ export const MODULES: Record<ModuleType, ModuleDef> = {
     power: -14,
     cost: { scrap: 16, ore: 14, crystal: 3 },
   },
+  // ------------------------------------------------------------------------------------ station modules
+  hub: {
+    type: 'hub',
+    name: 'Station Hub',
+    desc: 'The heart of a station: docking clamps, a reactor and a storage hold. Cannot be removed, and never quite dies.',
+    color: '#c9a24a',
+    accent: '#fff1c0',
+    rarity: 'common',
+    category: 'station',
+    hp: 900,
+    mass: 400,
+    power: -24,
+    cost: {},
+    cargo: 300,
+    station: true,
+  },
+  truss: {
+    type: 'truss',
+    name: 'Truss',
+    desc: 'Open girder work. Cheap reach for spreading a station out.',
+    color: '#5f6874',
+    accent: '#9aa5b1',
+    rarity: 'common',
+    category: 'station',
+    hp: 140,
+    mass: 15,
+    power: 0,
+    cost: { scrap: 12 },
+    station: true,
+  },
+  bulwark: {
+    type: 'bulwark',
+    name: 'Bulwark',
+    desc: 'Slabs of rock-cut armour on a frame. Soaks up a raid.',
+    color: '#4f5864',
+    accent: '#c7d0da',
+    rarity: 'common',
+    category: 'station',
+    hp: 480,
+    mass: 60,
+    power: 0,
+    cost: { scrap: 20, ore: 30 },
+    station: true,
+  },
+  silo: {
+    type: 'silo',
+    name: 'Storage Silo',
+    desc: 'Holds 600 more units of scrap, ore and crystal. Deposit cargo when docked; builds here draw on it.',
+    color: '#6b5a44',
+    accent: '#b89b72',
+    rarity: 'common',
+    category: 'station',
+    hp: 220,
+    mass: 40,
+    power: 0,
+    cost: { scrap: 30, ore: 20 },
+    cargo: 600,
+    station: true,
+  },
+  solar: {
+    type: 'solar',
+    name: 'Solar Array',
+    desc: 'Wide collector panels. 18 power, and fragile.',
+    color: '#2b4a74',
+    accent: '#8fc8ff',
+    rarity: 'common',
+    category: 'station',
+    hp: 80,
+    mass: 10,
+    power: -18,
+    cost: { scrap: 20, crystal: 6 },
+    station: true,
+  },
+  refinery: {
+    type: 'refinery',
+    name: 'Refinery',
+    desc: 'Smelts stored ore and crystal into ingots worth more than the raw stuff, and banks the credits for you.',
+    color: '#7a4a2a',
+    accent: '#ffb35a',
+    rarity: 'common',
+    category: 'station',
+    hp: 240,
+    mass: 50,
+    power: 8,
+    cost: { scrap: 60, ore: 40, crystal: 10 },
+    station: true,
+  },
+  dronebay: {
+    type: 'dronebay',
+    name: 'Drone Bay',
+    desc: 'Launches a mining drone that cuts ore from the rocks round the station and fills its storage.',
+    color: '#3f5a4a',
+    accent: '#7dffb2',
+    rarity: 'common',
+    category: 'station',
+    hp: 180,
+    mass: 35,
+    power: 6,
+    cost: { scrap: 50, ore: 30, crystal: 8 },
+    station: true,
+  },
+  yard: {
+    type: 'yard',
+    name: 'Shipyard',
+    desc: 'Gantries and a slipway. Builds your fleet, refits hulls to bigger classes, and lets you command two more ships.',
+    color: '#5a5f3a',
+    accent: '#ffe08a',
+    rarity: 'common',
+    category: 'station',
+    hp: 320,
+    mass: 80,
+    power: 10,
+    cost: { scrap: 120, ore: 80, crystal: 30 },
+    station: true,
+  },
+  repairbay: {
+    type: 'repairbay',
+    name: 'Repair Bay',
+    desc: 'Repairs docked ships free, and patches your ships near the station while they wait.',
+    color: '#3a5a6a',
+    accent: '#8fe3ff',
+    rarity: 'common',
+    category: 'station',
+    hp: 220,
+    mass: 40,
+    power: 6,
+    cost: { scrap: 60, ore: 40, crystal: 10 },
+    station: true,
+  },
+  market: {
+    type: 'market',
+    name: 'Trading Post',
+    desc: 'Wayfarer traders put in here: sell cargo and survey data at your own station, at 85% of the going rate.',
+    color: '#6a4a6a',
+    accent: '#ffd98a',
+    rarity: 'common',
+    category: 'station',
+    hp: 200,
+    mass: 40,
+    power: 4,
+    cost: { scrap: 40, ore: 30, crystal: 6 },
+    station: true,
+  },
 };
 
 /** Display order in the construction menu (grouped by category there). */
@@ -389,6 +540,35 @@ export const MODULE_ORDER: ModuleType[] = [
   'gauss',
   'prism',
   'miner',
+  'shield',
+  'pointdef',
+];
+
+/** What a station's construction menu offers: station modules, then the ship modules that work on a station. */
+export const STATION_ORDER: ModuleType[] = [
+  'truss',
+  'bulwark',
+  'silo',
+  'solar',
+  'refinery',
+  'dronebay',
+  'repairbay',
+  'yard',
+  'market',
+  'hull',
+  'armor',
+  'reactor',
+  'blaster',
+  'cannon',
+  'flak',
+  'laser',
+  'missile',
+  'railgun',
+  'repeater',
+  'lance',
+  'swarm',
+  'gauss',
+  'prism',
   'shield',
   'pointdef',
 ];
@@ -452,6 +632,7 @@ export const defOf = (c: { type: ModuleType; mk?: Mk }): ModuleDef => moduleDef(
 /** What a module's materials fetch at market, in credits (the core, never sold, counts as 90). */
 export function moduleValue(type: ModuleType): number {
   if (type === 'core') return 90;
+  if (type === 'hub') return 600;
   return Object.entries(MODULES[type].cost).reduce((n, [r, k]) => n + RESOURCE_INFO[r as Resource].price * (k ?? 0), 0);
 }
 

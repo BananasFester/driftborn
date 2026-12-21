@@ -104,7 +104,7 @@ export class Hud {
       this.status,
       `<div>${Math.ceil(p.hull)}/${s.maxHull} hull${s.maxShield ? ` · ${Math.ceil(p.shield)}/${s.maxShield} shield` : ''}</div>
        ${g.repairing() ? '<div class="hud-repair">Repairing hull</div>' : ''}
-       ${p.missing.length && !p.dead ? `<div class="hud-lost">${p.missing.length} module${p.missing.length > 1 ? 's' : ''} lost · dock to rebuild</div>` : ''}
+       ${p.offline.length && !p.dead ? `<div class="hud-lost">${p.offline.length} module${p.offline.length > 1 ? 's' : ''} offline · ${this.game.repairing() ? 'MOTH is patching' : 'patched once clear of the fight'}</div>` : ''}
        <div>${res}</div>`,
     );
     this.set(this.cargoFill, `${g.cargoUsed()}/${s.cargo}`);

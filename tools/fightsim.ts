@@ -20,7 +20,7 @@
  * build, spawns the foes 800-950 units out with the player as their target, and runs until one side is dead.
  * Afterwards the game goes back to the title screen, so start or continue from there to play again.
  * A foe counts as beaten once destroyed, disarmed (raiders leave when their guns are shot off; quest targets
- * don't), or fled beyond 2000 units. Results are averages: `hullLeft` is the share of max hull left after the fights won (missing
+ * don't), or fled beyond 2000 units. Results are averages: `hullLeft` is the share of max hull left after the fights won (knocked-out
  * modules count as lost hull).
  */
 import { BALANCE } from '../src/game/balance';
@@ -353,7 +353,7 @@ export interface VoyageReport {
   engaged: number;
   /** Damage taken, by source (a faction, or well, storm, collision). */
   damage: Record<string, number>;
-  /** Lowest hull, as a share of max, and modules missing at the end. */
+  /** Lowest hull, as a share of max, and modules knocked offline at the end. */
   lowest: number;
   lost: number;
   found: Record<string, number>;
@@ -470,7 +470,7 @@ export function voyage(opts: VoyageOptions): VoyageReport {
     report.tier = tierAt(p.pos);
     report.engaged = engaged.size;
     report.lowest = +(lowest / p.stats.maxHull).toFixed(2);
-    report.lost = p.missing.length;
+    report.lost = p.offline.length;
     for (const { site, state } of game.explore.marked()) if (state === 'known') report.found[site.kind] = (report.found[site.kind] ?? 0) + 1;
     report.regions = game.explore.regions.size;
     report.logs = game.explore.logs.length;
