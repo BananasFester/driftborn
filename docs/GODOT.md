@@ -80,3 +80,6 @@ Godot's own driver is off. Desktop runs of the project are therefore silent.
 - Values out of untyped dictionaries need an explicit type (`var d: float = x.y`).
 - `web/public/.gdignore` keeps Godot from importing the music as game assets.
 - Browsers accept lifting a finger as a gesture for starting sound, but not putting one down.
+- An iPhone's silent switch mutes Web Audio unless `navigator.audioSession.type` is `playback`.
+- `viewport_set_render_direct_to_screen` gives a black picture on the web.
+- Safari's engine runs on Windows: `npx playwright-core install webkit`. It draws the game, but has no audio.

@@ -422,6 +422,8 @@ function unlock(e) {
   // A finger going down doesn't count as a gesture, only lifting it does. A mouse button counts at once.
   if (!Live || (e.type === 'pointerdown' && e.pointerType !== 'mouse')) return;
   if (!ctx) {
+    // Counts as playback on an iPhone, as the current game's music does. Otherwise the silent switch mutes everything.
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
     ctx = new Live({ latencyHint: 'interactive' });
     mixer = new Mixer(ctx, small);
     mixer.volume(...volumes());

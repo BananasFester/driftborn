@@ -5,6 +5,7 @@
  *   node tools/godot/play.mjs <demo scene> [--phone] [--cpu=4] [--seconds=8] [--shot=file.png] [--url=https://...]
  *
  * --gpu times every render pass on the graphics card (use a big --size=2560x1440, so that there's something to time).
+ * A pass is also charged for waiting on the one before it: the engine's last copy (one draw) mostly is the screen shader.
  * --cap=30 runs the page at a fixed frame rate, as an iPhone's low-power mode does. --software draws without a
  * graphics card, which is slow in the way a weak one is: fewer pixels help.
  * --cpu slows scripts down to imitate a phone's processor. The graphics card can't be slowed, so only a real phone
@@ -34,7 +35,7 @@ function timePasses() {
     wrap('bindFramebuffer', (_, fb) => { if (fb !== target) end(); target = fb; });
     wrap('viewport', (x, y, w, h) => { view = [w, h]; });
     for (const f of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear', 'blitFramebuffer']) wrap(f, () => {
-      if (!query) { query = gl.createQuery(); name = `${++pass}. ${view.join('x')}${target ? '' : ' to the canvas'}`; gl.beginQuery(ext.TIME_ELAPSED_EXT, query); }
+      if (!query) { query = gl.createQuery(); name = `${++pass}. ${view.join('x')}${target ? '' : ' to the canvas'}${/^d/.test(f) ? '' : ` (${f})`}`; gl.beginQuery(ext.TIME_ELAPSED_EXT, query); }
       draws++;
     });
     const tick = () => {
