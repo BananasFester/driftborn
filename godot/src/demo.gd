@@ -17,7 +17,6 @@ func _init(of: Node, name: String) -> void:
 
 
 func begin() -> void:
-	main.next_foe = 1e9
 	if scene in ["fight", "burst"]:
 		main.spawn(["reaver_raider"], 300, 320)
 		var foe: Ship = main.sim.ships[1]
@@ -71,7 +70,7 @@ func act(t: float) -> void:
 func _thumbs(t: float) -> void:
 	var s: Sticks = main.sticks
 	s.on = true
-	if s.steer.finger < 0:
+	if not s.steer.held:
 		s.press(0, s.rest(false) + Vector2(10, 6))
 		s.press(1, s.rest(true) + Vector2(-6, 4))
 	s.drag(0, s.steer.base + Vector2.from_angle(-0.6 + sin(t) * 0.4) * 48.0)

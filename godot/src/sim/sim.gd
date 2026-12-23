@@ -78,10 +78,11 @@ func step(dt: float) -> void:
 	for r in rocks:
 		r.pos += r.vel * dt
 		r.angle += r.spin * dt
-	if not player.dead and time - player.damaged_at > Rules.repair_delay and player.hull < player.max_hull:
+	if repairing():
 		player.heal(player.max_hull * Rules.repair_rate * dt)
 	for i in range(ships.size() - 1, -1, -1):
 		if ships[i].dead and ships[i] != player:
+			events.ship_left(ships[i])
 			ships.remove_at(i)
 
 
@@ -101,6 +102,22 @@ func _fly_player(dt: float) -> void:
 		_mine(p, c.mine_at, dt)
 	else:
 		mine_lock = null
+
+
+## MOTH mends the hull, slowly, once nothing has hit the ship for a while.
+func repairing() -> bool:
+	return not player.dead and time - player.damaged_at > Rules.repair_delay and player.hull < player.max_hull
+
+
+## Sells everything in the hold and returns what it fetched. The preview has nowhere to dock, and a full hold would end
+## the mining for good.
+func sell() -> int:
+	var paid := 0
+	for k: StringName in [&"scrap", &"ore", &"crystal"]:
+		paid += cargo[k] * int(Rules.prices[k])
+		cargo[k] = 0
+	cargo[&"credits"] += paid
+	return paid
 
 
 func cargo_used() -> int:

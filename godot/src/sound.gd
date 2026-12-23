@@ -6,6 +6,7 @@ extends RefCounted
 var ear := Vector2.ZERO ## Where the listener is, in the world.
 var danger := 0 ## 0 alone, 1 someone's coming, 2 fighting, 3 it's going badly or nearly over. Picks the music's layers.
 var on := true
+var still := false ## Nothing is passed on: the rehearsal behind the loading page isn't for anyone's ears.
 
 var _js: JavaScriptObject
 var _events := PackedStringArray()
@@ -57,6 +58,10 @@ func frame(sim: Sim, jolt: float, dt: float) -> void:
 			foe = s
 		if d < 950.0 and not s.routed:
 			close += 1
+	if still:
+		_events.clear()
+		_beam = 0
+		return
 	_judge(sim, foe, near, close, dt)
 	if _js:
 		if sim.time > _rocks_at:

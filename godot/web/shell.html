@@ -49,6 +49,60 @@ window.insets = () => {
   return out.join(',');
 };
 for (const e of ['contextmenu', 'gesturestart', 'dblclick']) addEventListener(e, (ev) => ev.preventDefault(), { passive: false });
+
+// Frames. A phone with a 120 Hz screen draws on every second refresh: half the work, evenly spaced. `busy` is how many
+// milliseconds of script a frame takes, for the readout under the radar.
+window.busy = 0;
+window.drawn = 0;
+{
+  const raf = window.requestAnimationFrame.bind(window), phone = matchMedia('(pointer: coarse)').matches;
+  let last = 0;
+  window.requestAnimationFrame = (f) => raf(function go(t) {
+    if (phone && t > last && t - last < 10) return raf(go);
+    last = t;
+    window.drawn++;
+    const from = performance.now();
+    f(t);
+    window.busy += (performance.now() - from - window.busy) * 0.04;
+  });
+}
+
+// Asking the graphics chip something is slow in Safari: the game stands still until the graphics process has caught up.
+// Godot asks nine times a frame whether it's done with a buffer, and Emscripten twice what's switched on. They get their
+// answers here instead: a buffer counts as done after three frames, and the rest is remembered. The engine also draws
+// into a hidden copy of the canvas and copies that over when the frame is finished; from the second frame on it's given
+// the canvas itself. (Nothing goes wrong if a guess is off: the browser keeps the order of things right by itself.)
+{
+  const make = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, options) {
+    if (type !== 'webgl2' || this.id !== 'canvas') return make.call(this, type, options);
+    if (this.context) return this.context;
+    const gl = make.call(this, type, { ...options, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+    if (!gl) return gl;
+    this.context = gl;
+    gl.fenceSync = () => ({ at: window.drawn });
+    gl.deleteSync = () => undefined;
+    gl.getSyncParameter = (s, what) => (what === gl.SYNC_STATUS ? (window.drawn - s.at > 2 ? gl.SIGNALED : gl.UNSIGNALED) : null);
+    gl.clientWaitSync = () => gl.ALREADY_SIGNALED;
+    const real = (f) => gl[f].bind(gl);
+    const bind = real('bindFramebuffer'), blit = real('blitFramebuffer'), enable = real('enable'), disable = real('disable'), ask = real('getParameter');
+    let from = null, to = null, hidden, scissor = false;
+    gl.bindFramebuffer = (target, f) => {
+      if (target !== gl.DRAW_FRAMEBUFFER) from = f;
+      if (target !== gl.READ_FRAMEBUFFER) to = f;
+      bind(target, f === hidden ? null : f);
+    };
+    gl.blitFramebuffer = (...a) => {
+      if (to !== null || from === null) return blit(...a);
+      if (from !== hidden) blit(...a);
+      hidden = from;
+    };
+    gl.enable = (what) => { if (what === gl.SCISSOR_TEST) scissor = true; enable(what); };
+    gl.disable = (what) => { if (what === gl.SCISSOR_TEST) scissor = false; disable(what); };
+    gl.getParameter = (what) => (what === gl.SCISSOR_TEST ? scissor : what === gl.FRAMEBUFFER_BINDING ? to : ask(what));
+    return gl;
+  };
+}
 </script>
 <script src="audio.js"></script>
 <script src="$GODOT_URL"></script>
@@ -59,8 +113,11 @@ const missing = Engine.getMissingFeatures({ threads: false });
 if (missing.length) {
   note.textContent = 'This browser can\'t run the game. It needs: ' + missing.join(', ');
 } else {
+  // The game says when it's ready (main.gd): it first draws one of everything behind this page, because a shader that's
+  // built in the middle of a fight stops it for a tenth of a second.
+  window.ready = () => { window.ready = () => undefined; load.style.opacity = 0; load.style.pointerEvents = 'none'; setTimeout(() => load.remove(), 600); };
   new Engine(GODOT_CONFIG).startGame({ onProgress: (now, all) => { if (all) bar.style.width = `${(now / all) * 100}%`; } }).then(
-    () => { window.started = true; window.sound?.music(); load.style.opacity = 0; load.style.pointerEvents = 'none'; setTimeout(() => load.remove(), 600); },
+    () => { window.started = true; window.sound?.music(); setTimeout(() => window.ready(), 5000); },
     (e) => { note.textContent = 'The game didn\'t start: ' + (e.message || e); console.error(e); });
 }
 </script>

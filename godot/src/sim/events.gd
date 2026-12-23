@@ -9,6 +9,8 @@ func rock_hit(_rock: Rock, _at: Vector2, _shot: Sim.Shot) -> void: pass
 func part_down(_ship: Ship, _part: Ship.Part) -> void: pass
 func ship_routed(_ship: Ship) -> void: pass
 func ship_destroyed(_ship: Ship) -> void: pass
+## It's no longer in the game: wrecked, or too far off to matter.
+func ship_left(_ship: Ship) -> void: pass
 func bump(_ship: Ship, _at: Vector2, _speed: float) -> void: pass
 func mining(_ship: Ship, _from: Vector2, _to: Vector2, _dir: Vector2, _rock: Rock, _touching: bool, _dt: float) -> void: pass
 func rock_cut(_rock: Rock, _cut: Rock.Cut) -> void: pass

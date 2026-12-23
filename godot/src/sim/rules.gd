@@ -37,6 +37,7 @@ static var palettes: Dictionary = {}
 ## A weak gun in the player's core, for when every other gun is knocked out.
 static var core_gun: Weapon
 
+static var prices: Dictionary ## Credits for a unit of each resource.
 # Balance knobs that are read in hot loops.
 static var npc_fire_rate := 1.0
 static var npc_scatter := 1.0
@@ -80,6 +81,7 @@ static func setup() -> void:
 	templates = d.templates
 	palettes = d.palettes
 	balance = d.balance
+	prices = d.prices
 	npc_fire_rate = balance.npcFireRate
 	npc_scatter = balance.npcScatter
 	npc_lead = Vector2(balance.npcLeadMin, balance.npcLeadMax)

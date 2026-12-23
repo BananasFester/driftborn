@@ -31,7 +31,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
   let id = 0;
-  const waiting = new Map();
+  const waiting = new Map(), ears = new Map();
   const logs = [];
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
@@ -46,6 +46,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
       const e = d.params.exceptionDetails;
       logs.push(`[exception] ${e.exception?.description ?? e.text}`);
     } else if (d.method === 'Log.entryAdded') logs.push(`[${d.params.entry.level}] ${d.params.entry.text} ${d.params.entry.url ?? ''}`);
+    else ears.get(d.method)?.(d.params);
   };
   // Chrome can drop the connection before answering (always possible for Browser.close): nothing may wait for ever.
   ws.onclose = () => {
@@ -65,6 +66,8 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
   return {
     send,
     logs,
+    /** Calls `f` with every DevTools event of one kind. */
+    on: (method, f) => ears.set(method, f),
     async evaluate(expression) {
       const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

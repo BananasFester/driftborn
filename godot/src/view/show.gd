@@ -54,6 +54,8 @@ var _debt := Vector4.ZERO ## Mining sparks, chips, dust and glow owed.
 var _warned: Dictionary[StringName, float] = {}
 var _shielded := false
 var _alarm_at := 0.0
+var _warming := 0 ## Frames left in which everything is drawn, seen or not.
+var _dummies: Array[Node] = []
 
 
 func setup(world: Frame, noise: Sound) -> void:
@@ -83,6 +85,31 @@ func setup(world: Frame, noise: Sound) -> void:
 	Look.bounds(_beam, 1e7)
 	for n: Node in [_under, _rock_layer, _pickups, _ship_layer, _chips, _beam, _bolts, _puffs, _sparks, _flares, _shield_layer]:
 		frame.world.add_child(n)
+
+
+## Draws one of everything for a few frames, too small or dark to see. A shader is built when it's first drawn, which
+## stops the game for a tenth of a second: better behind the loading page than at the first shot.
+func warm() -> void:
+	_warming = 3
+	for b: Bursts in [_under, _puffs, _sparks, _chips, _flares, _bolts]:
+		b.add(sim.time, frame.cam, Vector2.ZERO, Vector2.ZERO, 0, 0.3, Color(0, 0, 0, 0), 0.001, 0, 1)
+	var rock := MeshInstance2D.new()
+	rock.mesh = Look.blob
+	rock.material = Look.material("rock")
+	rock.transform = Transform2D(0.0, Vector2(0.001, 0.001), 0.0, frame.cam)
+	frame.world.add_child(rock)
+	_dummies.append(rock)
+
+
+func _warm() -> void:
+	_warming -= 1
+	for n: CanvasItem in [_pickups, _beam, views[sim.player].shield]:
+		n.visible = true
+	_pickups.multimesh.visible_instance_count = 1
+	if _warming == 0:
+		for n in _dummies:
+			n.queue_free()
+		_dummies.clear()
 
 
 func add_rock(r: Rock) -> void:
@@ -124,16 +151,22 @@ func sync(dt: float) -> void:
 			what.call()
 	var near := frame.seen(180.0)
 	lights.begin(frame.seen(40.0))
+	# What's off screen isn't kept up to date, so it has to be hidden: its picture is where it was last seen.
 	for r: Rock in rocks:
-		if near.has_point(r.pos):
-			rocks[r].place()
+		var v := rocks[r]
+		v.visible = near.has_point(r.pos)
+		if v.visible:
+			v.place()
 			if r.kind == &"crystal":
 				lights.add(r.pos, 30.0, r.radius * 3.4, Color(0.35, 0.85, 1.0), 0.75 + 0.1 * sin(now * 1.3 + r.base))
 	for s: Ship in views:
 		var v := views[s]
-		if near.has_point(s.pos):
+		v.visible = near.has_point(s.pos)
+		if v.visible:
 			v.sync(dt, now)
 			_run(v, dt, now)
+		else:
+			v.shield.visible = false
 	for i in range(_wrecks.size() - 1, -1, -1):
 		var v := _wrecks[i]
 		v.sync(dt, now)
@@ -155,6 +188,8 @@ func sync(dt: float) -> void:
 	_beam_on = maxf(0.0, _beam_on - dt * 9.0)
 	_beam.visible = _beam_on > 0.02
 	_beam_mat.set_shader_parameter("power", _beam_on)
+	if _warming > 0:
+		_warm()
 	lights.commit(now)
 	for b: Bursts in [_under, _puffs, _sparks, _chips, _flares, _bolts]:
 		b.flush(now)
@@ -348,6 +383,14 @@ func ship_routed(_s: Ship) -> void:
 	say("Reaver's guns are out. It's running.", Color(0.62, 0.9, 0.5))
 
 
+func ship_left(s: Ship) -> void:
+	var v: ShipView = views.get(s)
+	if v: # a wreck is already in `_wrecks`
+		views.erase(s)
+		v.shield.queue_free()
+		v.queue_free()
+
+
 func ship_destroyed(s: Ship) -> void:
 	var now := sim.time
 	var v: ShipView = views.get(s)
@@ -473,5 +516,9 @@ func warn(key: StringName) -> void:
 	if sim.time - _warned.get(key, -9.0) < 4.0:
 		return
 	_warned[key] = sim.time
-	say({&"cargo_full": "Cargo hold is full", &"no_miner": "Mining laser is out"}[key], Color(1.0, 0.7, 0.35))
+	say({
+		&"cargo_full": "Cargo hold is full.",
+		&"no_miner": "The mining laser is knocked out. MOTH patches it once you're clear of the fight.",
+		&"no_rock": "Nothing in mining range. Fly closer to a rock.",
+	}[key], Color(1.0, 0.7, 0.35))
 	sound.ui(&"deny")

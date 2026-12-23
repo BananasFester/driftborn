@@ -8,6 +8,7 @@ static var octet: ArrayMesh ## Eight of them, for bursts.
 static var hexadec: ArrayMesh ## Sixteen.
 static var blob: ArrayMesh ## A grid over a rock (-1.3..1.3), fine enough to carry per-vertex light.
 static var _textures: Dictionary[String, Texture2D] = {}
+static var _shaders: Dictionary[String, Shader] = {} ## Kept for good: a shader that's let go has to be built again.
 
 
 static func setup() -> void:
@@ -28,7 +29,9 @@ static func tex(name: String) -> Texture2D:
 
 static func material(shader: String, params: Dictionary = {}) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/%s.gdshader" % shader)
+	if not _shaders.has(shader):
+		_shaders[shader] = load("res://shaders/%s.gdshader" % shader)
+	m.shader = _shaders[shader]
 	for k: String in params:
 		m.set_shader_parameter(k, params[k])
 	return m

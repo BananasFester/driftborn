@@ -4,7 +4,8 @@
  *
  *   node tools/godot/play.mjs <demo scene> [--phone] [--cpu=4] [--seconds=8] [--shot=file.png] [--url=https://...]
  *
- * --gpu times every render pass on the graphics card (use a big --size=2560x1440, so that there's something to time).
+ * --gpu times every render pass on the graphics card. Only big differences mean something: a card this fast lowers its
+ * clock until it's busy, and the last pass includes waiting for the screen.
  * A pass is also charged for waiting on the one before it: the engine's last copy (one draw) mostly is the screen shader.
  * --cap=30 runs the page at a fixed frame rate, as an iPhone's low-power mode does. --software draws without a
  * graphics card, which is slow in the way a weak one is: fewer pixels help.

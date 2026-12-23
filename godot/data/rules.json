@@ -1998,5 +1998,12 @@
    "lit": false,
    "stripe": "solid"
   }
+ },
+ "prices": {
+  "scrap": 2,
+  "ore": 3,
+  "crystal": 9,
+  "voidglass": 30,
+  "credits": 1
  }
 }

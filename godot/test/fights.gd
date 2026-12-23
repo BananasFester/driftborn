@@ -4,6 +4,7 @@ extends SceneTree
 ##
 ##   godot --headless --path godot -s test/fights.gd -- raider circle ok 60 [seed]
 ##
+## Instead of `raider` or `pair`, name any ships: reaver_raider+reaver_scout.
 ## Prints one JSON line: win rate, hull left when winning, lowest hull, seconds per fight.
 
 const PACKS := {"raider": ["reaver_raider"], "pair": ["reaver_raider", "reaver_raider"]}
@@ -16,7 +17,7 @@ var orbit := 1.0
 
 func _init() -> void:
 	var a := OS.get_cmdline_user_args()
-	var pack: Array = PACKS[a[0]]
+	var pack: Array = PACKS[a[0]] if PACKS.has(a[0]) else Array(a[0].split("+"))
 	var style := a[1]
 	var skill := a[2]
 	var n := int(a[3])
