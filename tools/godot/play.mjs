@@ -7,24 +7,13 @@
  * --cpu slows scripts down to imitate a phone's processor. The graphics card can't be slowed, so only a real phone
  * can tell whether its GPU keeps up.
  */
-import { createReadStream, existsSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { openChrome, sleep } from './chrome.mjs';
-import { ROOT } from './godot.mjs';
+import { option as opt, serve } from './serve.mjs';
 
-const args = process.argv.slice(2);
-const opt = (k, d) => { const a = args.find((x) => x === `--${k}` || x.startsWith(`--${k}=`)); return a === undefined ? d : a.includes('=') ? a.slice(a.indexOf('=') + 1) : true; };
-const scene = args.find((a) => !a.startsWith('--')) ?? '';
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.mp3': 'audio/mpeg' };
-const server = createServer((req, res) => {
-  const f = join(ROOT, 'public', decodeURIComponent(new URL(req.url, 'http://x').pathname));
-  if (!f.startsWith(join(ROOT, 'public')) || !existsSync(f) || !statSync(f).isFile()) return res.writeHead(404).end();
-  res.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream' });
-  createReadStream(f).pipe(res);
-});
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const base = opt('url', `http://127.0.0.1:${server.address().port}/godot/index.html`);
+const scene = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? '';
+const local = await serve();
+const base = opt('url', local.game);
 const phone = !!opt('phone', false);
 const page = await openChrome({ ...(phone ? { width: 844, height: 390, dpr: 3, touch: true } : { width: 1280, height: 720 }), cpu: Number(opt('cpu', 1)), sound: true });
 let code = 0;
@@ -52,5 +41,5 @@ try {
 const loud = page.logs.filter((l) => !/Godot Engine|OpenGL API|^\[log\] $/.test(l));
 if (loud.length) console.log([...new Set(loud)].slice(0, 20).join('\n').slice(0, 3000));
 await page.close();
-server.close();
+local.close();
 process.exit(code);

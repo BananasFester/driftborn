@@ -379,6 +379,7 @@ The quest system already supports `arc: 'side'`. Ideas:
 - [x] More weapons (flak, beam lasers, missiles, railguns, point defense; rare and exotic tiers), rarity, refits
   (Mk II/III), paint and ship name; new Reaver and Rust designs for the Deep, flagships, Cartographer sentinels
 - [ ] Tractor beam; module rotation for directional weapons; weapon mods and fire groups
+- [ ] Move to Godot: real lighting, heavier sound, an adaptive score (playable slice done; see `GODOT.md`)
 
 **Later**
 - [ ] Act II content (the Deep now gives it room: Meridian's people can come from out there)
@@ -390,4 +391,4 @@ The quest system already supports `arc: 'side'`. Ideas:
 ## Tech
 
 TypeScript + Vite, HTML5 Canvas 2D, no engine. DOM overlay for UI. Save in `localStorage`.
-See `CLAUDE.md` for architecture.
+See `CLAUDE.md` for architecture, and `GODOT.md` for the Godot version being built alongside.

@@ -5,6 +5,9 @@ earn allies, and find out what's growing inside the Hollow.
 
 **Play it:** https://bananasfester.github.io/driftborn/ (deployed automatically from `main` by GitHub Actions)
 
+A preview of the game on a new engine, with real lighting and new sound, is at
+https://bananasfester.github.io/driftborn/godot/ ([how it's built](docs/GODOT.md)).
+
 Works on PC (keyboard and mouse), phones and tablets (touch, in landscape). On a phone or tablet, use your
 browser's **Add to Home Screen** for a fullscreen app with no browser bars. Saves are kept per device, and on
 iPhone the home-screen app keeps its own save, separate from Safari's.

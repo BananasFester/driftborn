@@ -24,10 +24,10 @@ const run = (...args) => {
 };
 if (!existsSync(join(SRC, '.godot/imported'))) run('--import');
 run(process.argv.includes('--debug') ? '--export-debug' : '--export-release', 'Web', join(OUT, 'index.html'));
-const files = (dir) => readdirSync(dir, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => statSync(join(dir, f)).isFile()).sort();
+const files = (dir) => readdirSync(dir, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => !f.endsWith('.gdignore') && statSync(join(dir, f)).isFile()).sort();
 const hash = (...paths) => paths.reduce((h, p) => h.update(readFileSync(p)), createHash('sha256')).digest('hex').slice(0, 10);
 const extra = files(join(SRC, 'web/public'));
-cpSync(join(SRC, 'web/public'), OUT, { recursive: true });
+cpSync(join(SRC, 'web/public'), OUT, { recursive: true, filter: (f) => !f.endsWith('.gdignore') });
 
 // Browsers may keep a file for a while. A name that changes with the contents makes sure the parts always match.
 const html = join(OUT, 'index.html');

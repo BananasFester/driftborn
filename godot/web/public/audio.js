@@ -418,8 +418,9 @@ function ready() {
   if (score && !mixer.score) mixer.startScore(score.piece, score.buffers);
 }
 
-function unlock() {
-  if (!Live) return;
+function unlock(e) {
+  // A finger going down doesn't count as a gesture, only lifting it does. A mouse button counts at once.
+  if (!Live || (e.type === 'pointerdown' && e.pointerType !== 'mouse')) return;
   if (!ctx) {
     ctx = new Live({ latencyHint: 'interactive' });
     mixer = new Mixer(ctx, small);
@@ -428,7 +429,6 @@ function unlock() {
   }
   if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {});
 }
-// A finger going down doesn't count as a gesture on iOS; lifting it does.
 for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, unlock, { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (!ctx) return;
@@ -467,7 +467,7 @@ window.sound = {
     const s = mixer?.score, d = new Float32Array(2048);
     mixer?.meter.getFloatTimeDomainData(d);
     return {
-      state: ctx?.state ?? 'none', clips: clips?.size ?? 0, voices: mixer?.voices.filter((v) => v.until > ctx.currentTime).map((v) => v.name) ?? [],
+      state: ctx?.state ?? 'none', muted, clips: clips?.size ?? 0, voices: mixer?.voices.filter((v) => v.until > ctx.currentTime).map((v) => v.name) ?? [],
       level: Math.round(200 * Math.log10(Math.hypot(...d) / Math.sqrt(d.length) + 1e-9)) / 10, danger: s?.danger ?? -1,
       layers: s ? Object.fromEntries(Object.entries(s.layers).map(([k, l]) => [k, Math.round(l.gain.gain.value * 100) / 100])) : null,
     };

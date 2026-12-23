@@ -24,6 +24,23 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The Godot version, served next to the game at /godot/. If it can't be built, the game is deployed without it.
+      - uses: actions/cache@v6
+        continue-on-error: true
+        with:
+          path: ~/godot
+          key: godot-${{ hashFiles('tools/godot/setup.sh') }}
+      - name: Build the Godot version
+        id: godot
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          tools/godot/setup.sh ~/godot
+          GODOT=~/godot/godot node tools/godot/build.mjs
+      - if: steps.godot.outcome != 'success'
+        run: |
+          echo "::warning::The Godot version didn't build, so /godot/ is missing from this deploy."
+          rm -rf public/godot
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5
         with:

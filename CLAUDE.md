@@ -3,6 +3,10 @@
 Top-down 2D space game. TypeScript + Vite + Canvas 2D, no game engine, no runtime dependencies.
 Design, story and roadmap live in `docs/DESIGN.md`. Keep it updated when adding content.
 
+A port to Godot 4.8 is under way in `godot/` (tools in `tools/godot/`), served as a preview at `/godot/`. Read
+`docs/GODOT.md` before working on it. `src/` is still the live game, and the source of the port's rules and art: after
+changing module stats, layouts, balance or module and rock art there, run `node tools/godot/bake.mjs`.
+
 ## Commands
 
 - `npm run dev`: dev server

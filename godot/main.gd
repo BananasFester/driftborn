@@ -28,6 +28,7 @@ var _quick := 0.0
 var _raises := 0
 var _ticks := 0
 var _tick_time := 0.0
+var _watched := false ## The address ends in ?debug: tell the page what's going on, for tools/godot/drive.mjs.
 
 
 func _ready() -> void:
@@ -49,6 +50,7 @@ func _ready() -> void:
 		if want:
 			demo = Demo.new(self, want)
 			demo.begin()
+		_watched = bool(JavaScriptBridge.eval("new URLSearchParams(location.search).has('debug')"))
 
 
 func restart() -> void:
@@ -133,9 +135,30 @@ func _process(delta: float) -> void:
 	var hull := p.hull / p.max_hull
 	frame.set_screen("hurt", 0.0 if p.dead else clampf((0.3 - hull) * 4.0, 0.0, 0.8) * (0.8 + 0.2 * sin(sim.time * 6.0)))
 	hud.queue_redraw()
+	if _watched and Engine.get_process_frames() % 4 == 0:
+		_publish()
 	var cursor := Input.MOUSE_MODE_HIDDEN if state == &"fly" and not sticks.on and not demo else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != cursor:
 		Input.mouse_mode = cursor
+
+
+func _publish() -> void:
+	var p := sim.player
+	var rock: Rock = null
+	var foe: Ship = null
+	for r in sim.rocks:
+		if not rock or r.pos.distance_to(p.pos) - r.radius < rock.pos.distance_to(p.pos) - rock.radius:
+			rock = r
+	for s in sim.ships:
+		if s != p and not s.dead and (not foe or s.pos.distance_to(p.pos) < foe.pos.distance_to(p.pos)):
+			foe = s
+	JavaScriptBridge.eval("window.game=" + JSON.stringify({
+		"state": state, "x": p.pos.x, "y": p.pos.y, "angle": p.angle, "speed": p.vel.length(), "hull": p.hull / p.max_hull, "shots": sim.shots.size(),
+		"cargo": sim.cargo_used(), "kills": sim.kills, "fps": fps, "sharp": frame.sharpness, "beam": sim.controls.mine, "danger": sound.danger,
+		"cam": [frame.cam.x, frame.cam.y], "scale": frame.zoom / ratio, "reach": p.mining_reach,
+		"rock": [rock.pos.x, rock.pos.y, rock.radius] if rock else null,
+		"foe": [foe.pos.x, foe.pos.y, foe.hull / foe.max_hull] if foe else null,
+	}))
 
 
 func _control() -> void:
