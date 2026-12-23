@@ -5,3 +5,6 @@ dist/
 .vite/
 .audio/
 __pycache__/
+.godot-tools/
+godot/.godot/
+public/godot/

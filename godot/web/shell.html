@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04070d">
+<link rel="icon" href="../icons/icon-192.png">
+<title>$GODOT_PROJECT_NAME</title>
+<style>
+html, body { margin: 0; height: 100%; background: #04070d; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+body { position: fixed; inset: 0; color: #dbe5ef; font: 15px 'Segoe UI', system-ui, -apple-system, sans-serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+canvas { display: block; outline: none; touch-action: none; }
+#load { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: radial-gradient(circle at 20% 15%, #1d1a20, #04070d 60%); transition: opacity .5s; }
+#load h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: .42em; text-indent: .42em; }
+#bar { width: min(260px, 60vw); height: 3px; background: #ffffff1a; }
+#bar i { display: block; height: 100%; width: 0; background: #5ee0ff; }
+#note { min-height: 1.3em; max-width: 32em; text-align: center; color: #8a98a8; font-size: 13px; }
+</style>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="load"><h1>DRIFTBORN</h1><div id="bar"><i></i></div><div id="note"></div></div>
+<script>
+// Phones report up to three device pixels per point. Two is as sharp as this game needs, at under half the work.
+{
+  const real = Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+  if (real && real.get) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(2, real.get.call(window)) });
+}
+for (const e of ['contextmenu', 'gesturestart', 'dblclick']) addEventListener(e, (ev) => ev.preventDefault(), { passive: false });
+</script>
+<script src="$GODOT_URL"></script>
+<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const bar = document.querySelector('#bar i'), note = document.getElementById('note'), load = document.getElementById('load');
+const missing = Engine.getMissingFeatures({ threads: false });
+if (missing.length) {
+  note.textContent = 'This browser can\'t run the game. It needs: ' + missing.join(', ');
+} else {
+  new Engine(GODOT_CONFIG).startGame({ onProgress: (now, all) => { if (all) bar.style.width = `${(now / all) * 100}%`; } }).then(
+    () => { window.started = true; load.style.opacity = 0; load.style.pointerEvents = 'none'; setTimeout(() => load.remove(), 600); },
+    (e) => { note.textContent = 'The game didn\'t start: ' + (e.message || e); console.error(e); });
+}
+</script>
+</body>
+</html>
