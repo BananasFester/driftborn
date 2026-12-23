@@ -1,0 +1,16 @@
+{
+ "reach": {
+  "title": "Cold Reach",
+  "bpm": 96.0,
+  "bars": 16,
+  "lead": 0.5,
+  "seconds": 40.0,
+  "layers": [
+   "reach_bed.mp3",
+   "reach_song.mp3",
+   "reach_tension.mp3",
+   "reach_fight.mp3",
+   "reach_fury.mp3"
+  ]
+ }
+}

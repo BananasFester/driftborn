@@ -78,9 +78,9 @@ void fragment() {
 	st *= 0.25 + 1.6 * smoothstep(0.25, 0.85, textureLod(nebula, (px + cam * 0.03) / 1900.0 + 0.61, 2.0).r);
 	back += st * (1.0 - clamp(dot(back, vec3(2.2)), 0.0, 0.8));
 	if (full) {
-		vec4 g = planet(px - vec2(view.x * 0.31, view.y * 0.30) + cam * 0.022, 172.0, vec3(0.34, 0.17, 0.10), vec3(0.95, 0.78, 0.58), vec3(0.55, 0.75, 1.0), -0.42, 0.30, 0.0);
+		vec4 g = planet(px - vec2(view.x * 0.31, view.y * 0.30) + cam * 0.022, view.y * 0.24, vec3(0.34, 0.17, 0.10), vec3(0.95, 0.78, 0.58), vec3(0.55, 0.75, 1.0), -0.42, 0.30, 0.0);
 		back = back * (1.0 - g.a) + g.rgb;
-		vec4 m = planet(px - vec2(view.x * 0.31 - 262.0, view.y * 0.30 - 96.0) + cam * 0.026, 21.0, vec3(0.22, 0.24, 0.28), vec3(0.62, 0.62, 0.64), vec3(0.5, 0.7, 0.9), 0.5, 0.9, 0.4);
+		vec4 m = planet(px - vec2(view.x * 0.31 - view.y * 0.36, view.y * 0.17) + cam * 0.026, view.y * 0.029, vec3(0.22, 0.24, 0.28), vec3(0.62, 0.62, 0.64), vec3(0.5, 0.7, 0.9), 0.5, 0.9, 0.4);
 		back = back * (1.0 - m.a) + m.rgb;
 	}
 	back *= 0.86;

@@ -27,8 +27,18 @@ $GODOT_HEAD_INCLUDE
   const real = Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
   if (real && real.get) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(2, real.get.call(window)) });
 }
+// How far to keep clear of the notch and the home bar.
+window.insets = () => {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+  document.body.append(d);
+  const s = getComputedStyle(d), out = [s.paddingLeft, s.paddingTop, s.paddingRight, s.paddingBottom].map(parseFloat);
+  d.remove();
+  return out.join(',');
+};
 for (const e of ['contextmenu', 'gesturestart', 'dblclick']) addEventListener(e, (ev) => ev.preventDefault(), { passive: false });
 </script>
+<script src="audio.js"></script>
 <script src="$GODOT_URL"></script>
 <script>
 const GODOT_CONFIG = $GODOT_CONFIG;
@@ -38,7 +48,7 @@ if (missing.length) {
   note.textContent = 'This browser can\'t run the game. It needs: ' + missing.join(', ');
 } else {
   new Engine(GODOT_CONFIG).startGame({ onProgress: (now, all) => { if (all) bar.style.width = `${(now / all) * 100}%`; } }).then(
-    () => { window.started = true; load.style.opacity = 0; load.style.pointerEvents = 'none'; setTimeout(() => load.remove(), 600); },
+    () => { window.started = true; window.sound?.music(); load.style.opacity = 0; load.style.pointerEvents = 'none'; setTimeout(() => load.remove(), 600); },
     (e) => { note.textContent = 'The game didn\'t start: ' + (e.message || e); console.error(e); });
 }
 </script>

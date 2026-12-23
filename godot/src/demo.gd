@@ -5,12 +5,15 @@ extends RefCounted
 
 var main: Node
 var scene: String
+var touch := false ## Draws the sticks as if thumbs were on them.
 
 
 func _init(of: Node, name: String) -> void:
 	main = of
 	scene = name
 	main.scripted = true
+	main.state = &"title" if name == "title" else &"fly"
+	main.closeup = 1.0 if name == "title" else 0.0
 
 
 func begin() -> void:
@@ -31,6 +34,8 @@ func act(t: float) -> void:
 	c.mine = false
 	c.thrust = 0.0
 	c.turn = 0.0
+	if touch:
+		_thumbs(t)
 	match scene:
 		"fly":
 			c.thrust = 1.0
@@ -61,3 +66,13 @@ func act(t: float) -> void:
 				c.aim = c.fire_at
 				if scene == "burst" and t > 0.8 and t < 0.83:
 					sim.damage(foe, 99999.0, p, foe.core)
+
+
+func _thumbs(t: float) -> void:
+	var s: Sticks = main.sticks
+	s.on = true
+	if s.steer.finger < 0:
+		s.press(0, s.rest(false) + Vector2(10, 6))
+		s.press(1, s.rest(true) + Vector2(-6, 4))
+	s.drag(0, s.steer.base + Vector2.from_angle(-0.6 + sin(t) * 0.4) * 48.0)
+	s.drag(1, s.aim.base + Vector2.from_angle(-2.4 + cos(t) * 0.3) * 44.0)

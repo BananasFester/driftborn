@@ -26,7 +26,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = opt('url', `http://127.0.0.1:${server.address().port}/godot/index.html`);
 const phone = !!opt('phone', false);
-const page = await openChrome({ ...(phone ? { width: 844, height: 390, dpr: 3, touch: true } : { width: 1280, height: 720 }), cpu: Number(opt('cpu', 1)) });
+const page = await openChrome({ ...(phone ? { width: 844, height: 390, dpr: 3, touch: true } : { width: 1280, height: 720 }), cpu: Number(opt('cpu', 1)), sound: true });
 let code = 0;
 try {
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `

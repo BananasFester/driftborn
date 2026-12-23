@@ -52,6 +52,8 @@ var _later: Array[Dictionary] = []
 var _glows: Dictionary[Sim.Shot, Lights.Flash] = {}
 var _debt := Vector4.ZERO ## Mining sparks, chips, dust and glow owed.
 var _warned: Dictionary[StringName, float] = {}
+var _shielded := false
+var _alarm_at := 0.0
 
 
 func setup(world: Frame, noise: Sound) -> void:
@@ -156,9 +158,23 @@ func sync(dt: float) -> void:
 	lights.commit(now)
 	for b: Bursts in [_under, _puffs, _sparks, _chips, _flares, _bolts]:
 		b.flush(now)
+	_watch(now)
 	trauma = maxf(0.0, trauma - dt * 1.5)
 	jolt = maxf(0.0, jolt - dt * 3.0)
 	kick *= exp(-11.0 * dt)
+
+
+## The player's own ship: shields giving out, and an alarm while the hull is nearly gone.
+func _watch(now: float) -> void:
+	var p := sim.player
+	if p.shield <= 0.0 and _shielded and not p.dead:
+		sound.ui(&"shield_down")
+	_shielded = p.shield > 0.0
+	if p.dead or p.hull > p.max_hull * 0.3:
+		_alarm_at = now
+	elif now >= _alarm_at:
+		_alarm_at = now + 6.0
+		sound.ui(&"alarm")
 
 
 ## Engines and wounds of a ship that's on screen.
@@ -262,7 +278,7 @@ func shot(s: Ship, p: Ship.Part, gun: Rules.Weapon, b: Sim.Shot) -> void:
 	if s == sim.player and heavy:
 		kick -= dir * 5.0
 		shake(tip, 0.10)
-	sound.at(&"cannon" if heavy else gun.sound, tip, 1.0 if s == sim.player else 0.75, gun.pitch)
+	sound.at(&"cannon" if heavy else &"reaver" if s.faction == &"reavers" else gun.sound, tip, 1.0 if s == sim.player else 0.85, gun.pitch)
 
 
 func shot_gone(b: Sim.Shot) -> void:
@@ -284,7 +300,7 @@ func ship_hit(s: Ship, p: Ship.Part, at: Vector2, b: Sim.Shot, shielded: bool) -
 		if v:
 			v.shield_hit((at - s.pos).normalized().slerp(back, 0.4), now, minf(1.4, 0.65 + much * 0.3))
 		hit_sparks(at + back * 6.0, back, s.vel, Color(0.5, 0.85, 1.0), much * 0.55)
-		sound.at(&"shield_hit", at, 0.6 + much * 0.2)
+		sound.at(&"shield_hit", at, (0.6 + much * 0.2) * (1.15 if s == sim.player else 0.85))
 	else:
 		if v:
 			v.heat(p, 0.45 * much)
@@ -294,7 +310,7 @@ func ship_hit(s: Ship, p: Ship.Part, at: Vector2, b: Sim.Shot, shielded: bool) -
 		if much > 1.5:
 			_puffs.add(now, at, s.vel * 0.7, back * 60.0, 1.4, 0.45, Color(SOOT, 0.9), 9.0, FIRE, 5)
 			_flares.add(now, at, s.vel, Vector2.ZERO, 0, 0.3, Color(1.0, 0.75, 0.5, 0.5), 42.0, RING, 1)
-		sound.at(&"hit_heavy" if much > 1.5 else &"hit", at, 0.55 + much * 0.25)
+		sound.at(&"hit_heavy" if much > 1.5 else &"hit", at, (0.55 + much * 0.25) * (1.2 if s == sim.player else 0.85), 0.9 if s == sim.player else 1.0)
 	if s == sim.player:
 		shake(at, 0.05 + 0.10 * much * (0.4 if shielded else 1.0))
 		kick -= back * 1.6 * much

@@ -6,7 +6,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { godot, ROOT } from './godot.mjs';
@@ -24,21 +24,25 @@ const run = (...args) => {
 };
 if (!existsSync(join(SRC, '.godot/imported'))) run('--import');
 run(process.argv.includes('--debug') ? '--export-debug' : '--export-release', 'Web', join(OUT, 'index.html'));
-if (existsSync(join(SRC, 'web/public'))) for (const f of readdirSync(join(SRC, 'web/public'))) copyFileSync(join(SRC, 'web/public', f), join(OUT, f));
+const files = (dir) => readdirSync(dir, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => statSync(join(dir, f)).isFile()).sort();
+const hash = (...paths) => paths.reduce((h, p) => h.update(readFileSync(p)), createHash('sha256')).digest('hex').slice(0, 10);
+const extra = files(join(SRC, 'web/public'));
+cpSync(join(SRC, 'web/public'), OUT, { recursive: true });
 
 // Browsers may keep a file for a while. A name that changes with the contents makes sure the parts always match.
 const html = join(OUT, 'index.html');
 let page = readFileSync(html, 'utf8');
 for (const f of readdirSync(OUT)) {
   if (!/^index\.(js|pck)$/.test(f)) continue;
-  const v = createHash('sha256').update(readFileSync(join(OUT, f))).digest('hex').slice(0, 10);
+  const v = hash(join(OUT, f));
   page = page.replaceAll(`"${f}"`, `"${f}?v=${v}"`);
   if (f.endsWith('.pck')) page = page.replace('GODOT_CONFIG = {', `GODOT_CONFIG = {"mainPack":"${f}?v=${v}",`);
 }
+page = page.replace('"audio.js"', `"audio.js?v=${hash(...extra.map((f) => join(OUT, f)))}"`); // it asks for its own files the same way
 writeFileSync(html, page);
 
 let all = 0;
-for (const f of readdirSync(OUT)) {
+for (const f of files(OUT)) {
   const zip = gzipSync(readFileSync(join(OUT, f))).length;
   all += zip;
   console.log(f.padEnd(28), `${(statSync(join(OUT, f)).size / 1e6).toFixed(2)} MB`.padStart(10), `${(zip / 1e6).toFixed(2)} MB gzipped`.padStart(18));
