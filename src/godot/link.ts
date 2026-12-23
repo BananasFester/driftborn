@@ -1,6 +1,7 @@
 import { TEMPLATES } from '../game/templates';
 import { PALETTES } from '../render/shipArt';
 import type { Rock } from '../game/entities';
+import { bodies, BODIES } from './bodies';
 import { STRIDE } from './bursts';
 import { rgb, type Rgb } from './colors';
 import { Ink, MOST as INKS } from './ink';
@@ -19,12 +20,13 @@ import { HULK, HullView, STYLES, WRECK } from './views';
  * instances, small data textures). godot/main.gd reads the same layout; the two must be changed together.
  */
 
-/** Header slots. 12 to 27: shock waves; 28 to 39: the sky. */
-const CLOCK = 0, CAM = 1, ZOOM = 3, SIZE = 4, JOLT = 6, HURT = 7, DIM = 8, LIGHTS = 9, QUALITY = 10, NEWS = 11, WAVES = 12, SKY = 28, TABLE = 48, HEAD = 96;
+/** Header slots. 12 to 27: shock waves; 28 to 39: the sky; 40 to 43: the nearest gravity well; 44 to 47: how far and how
+ * fast the camera has flown, for the dust; from 96: planets. */
+const CLOCK = 0, CAM = 1, ZOOM = 3, SIZE = 4, JOLT = 6, HURT = 7, DIM = 8, LIGHTS = 9, QUALITY = 10, NEWS = 11, WAVES = 12, SKY = 28, LENS = 40, DRIFT = 44, TABLE = 48, PLANETS = 96, HEAD = PLANETS + BODIES;
 /** Sections, each with its offset and its count in the table. An offset of 0: nothing new since last time. */
-const S_LIGHTS = 0, S_CELLS = 1, S_HULLS = 2, S_ROCKS = 3, S_CUTS = 4, S_BURSTS = 5, S_LOOSE = 12, S_DARTS = 13, S_BEAMS = 14, S_SHIELDS = 15, S_INK = 16;
+const S_LIGHTS = 0, S_CELLS = 1, S_HULLS = 2, S_ROCKS = 3, S_CUTS = 4, S_BURSTS = 5, S_LOOSE = 12, S_DARTS = 13, S_BEAMS = 14, S_SHIELDS = 15, S_INK = 16, S_SITES = 17;
 /** Instances Godot has room for in each batch. */
-const ROCKS = 128, LOOSE = 128, DARTS = 64, BEAMS = 64, SHIELDS = 48, HULLS = 96, HULL = 10;
+const ROCKS = 128, LOOSE = 128, DARTS = 64, BEAMS = 64, SHIELDS = 48, SITES = 8, HULLS = 96, HULL = 10;
 /** The data textures: 256 by 4 texels. */
 const TEXELS = 1024;
 /** Frames in which one of everything is drawn, unseen, so that no shader has to be built in the middle of a fight. */
@@ -41,6 +43,7 @@ export class Link {
   private n = 0;
   private frames = 0;
   private dim = 0;
+  private flown = { x: 0, y: 0, vx: 0, vy: 0, from: { x: 0, y: 0 } };
   private cutKey = '';
   private cuts = new Map<Rock, [first: number, count: number]>();
   /** Called once everything has been drawn once. */
@@ -137,6 +140,14 @@ export class Link {
       out[o + 3] = w.push * (1 - t) * (1 - t);
     });
     skyColors(c.pos, game.started, out, SKY);
+    bodies(c.pos, game.started, c.w, c.h, out, PLANETS);
+    const lens = show.lens;
+    if (lens) {
+      const x = ((lens.pos.x - show.cam.x) * show.zoom) / c.h, y = ((lens.pos.y - show.cam.y) * show.zoom) / c.h;
+      out.set([0.5 + (x * c.h) / c.w, 0.5 + y, (64 * show.zoom) / c.h, Math.min(1, Math.max(0, 2.4 - Math.hypot(x, y)))], LENS);
+    }
+
+    this.drift(delta);
 
     out[LIGHTS] = show.lights.count;
     out.set(show.lights.data, this.room(S_LIGHTS, show.lights.count, show.lights.data.length));
@@ -149,6 +160,7 @@ export class Link {
       else this.section(S_BURSTS + i, 0, live);
       b.dirty = false;
     });
+    this.sites();
     this.solids(S_LOOSE, show.loose, LOOSE);
     this.solids(S_DARTS, show.darts, DARTS);
     this.beams();
@@ -161,6 +173,20 @@ export class Link {
     out[NEWS] = (show.meshes.fresh.length || show.meshes.gone.length ? 1 : 0) + (game.repaint ? 2 : 0) + (this.ink.dirty ? 4 : 0);
     if (++this.frames === REHEARSAL + 3) this.onready?.();
     return bytes(this.n);
+  }
+
+  /** How the camera moves, in the page's pixels, so that zooming doesn't stir the dust. */
+  private drift(delta: number): void {
+    const f = this.flown, { pos, zoom } = this.game.camera, dx = pos.x - f.from.x, dy = pos.y - f.from.y;
+    f.from = { ...pos };
+    if (delta > 0 && Math.hypot(dx, dy) < 300) {
+      const k = 1 - Math.exp(-9 * delta);
+      f.x += dx * zoom;
+      f.y += dy * zoom;
+      f.vx += ((dx * zoom) / delta - f.vx) * k;
+      f.vy += ((dy * zoom) / delta - f.vy) * k;
+    }
+    out.set([f.x, f.y, f.vx, f.vy], DRIFT);
   }
 
   /** Every cut in what's on screen, one after the other. Sent again only when a rock was cut, came or went. */
@@ -225,18 +251,29 @@ export class Link {
     this.section(S_HULLS, at, n);
   }
 
+  private sites(): void {
+    const n = Math.min(SITES, show.hazes.length);
+    if (!n) return this.section(S_SITES, 0, 0);
+    const at = this.room(S_SITES, n, SITES * STRIDE);
+    for (let i = 0; i < n; i++) {
+      const h = show.hazes[i];
+      this.put(at + i * STRIDE, h.radius, 0, 0, h.radius, h.kind, h.seed, h.pos.x, h.pos.y, h.color, 1, 0, 0, 0, 0);
+    }
+  }
+
   private rocks(): void {
-    const total = Math.min(ROCKS, show.rocks.length + show.shards.length);
+    const total = Math.min(ROCKS, show.stones.length + show.rocks.length + show.shards.length);
     if (!total) return this.section(S_ROCKS, 0, 0);
     const at = this.room(S_ROCKS, total, ROCKS * STRIDE);
     let n = 0;
-    const put = (r: Rock, x: number, y: number, angle: number, radius: number, wedge: number, half: number, gone: number): void => {
+    /** `cell`: the picture in the atlas, plus 16 for crystal, 32 for void glass, 48 for grey stone. */
+    const put = (cell: number, base: number, cut: [number, number] | undefined, x: number, y: number, angle: number, radius: number, wedge: number, half: number, gone: number): void => {
       if (n >= ROCKS) return;
-      const o = at + n++ * STRIDE, cut = this.cuts.get(r);
+      const o = at + n++ * STRIDE;
       out[o] = Math.cos(angle) * radius;
       out[o + 4] = Math.sin(angle) * radius;
-      out[o + 1] = variant(r) + (r.kind === 'crystal' ? (r.exotic ? 32 : 16) : 0);
-      out[o + 5] = r.baseRadius;
+      out[o + 1] = cell;
+      out[o + 5] = base;
       out[o + 2] = cut?.[0] ?? 0;
       out[o + 6] = cut?.[1] ?? 0;
       out[o + 3] = x;
@@ -247,8 +284,10 @@ export class Link {
       out[o + 14] = gone;
       out[o + 15] = 0;
     };
-    for (const r of show.rocks) put(r, r.pos.x, r.pos.y, r.angle, r.radius, 0, 7, 0);
-    for (const s of show.shards) put(s.rock, s.pos.x, s.pos.y, s.angle, s.radius, s.at, s.half, Math.max(0, ((show.now - s.born) / 2.6) * 1.5 - 0.45) * s.size);
+    const cellOf = (r: Rock): number => variant(r) + (r.kind === 'crystal' ? (r.exotic ? 32 : 16) : 0);
+    for (const s of show.stones) put(s.cell, s.radius, undefined, s.pos.x, s.pos.y, s.angle, s.radius, 0, 7, 0);
+    for (const r of show.rocks) put(cellOf(r), r.baseRadius, this.cuts.get(r), r.pos.x, r.pos.y, r.angle, r.radius, 0, 7, 0);
+    for (const s of show.shards) put(cellOf(s.rock), s.rock.baseRadius, this.cuts.get(s.rock), s.pos.x, s.pos.y, s.angle, s.radius, s.at, s.half, Math.max(0, ((show.now - s.born) / 2.6) * 1.5 - 0.45) * s.size);
   }
 
   /** One instance: a 2D transform (x axis, y axis, two spare numbers, origin), a colour, four numbers of its own. */
@@ -325,6 +364,7 @@ export class Link {
     for (const v of this.dummies) v.place(cam, 0, 0.0001);
     show.hulls = [...this.dummies, ...show.hulls];
     show.ripples = [{ view: this.dummies[0], dir: { x: 1, y: 0 }, born: now, strength: 0 }];
+    show.hazes = [{ kind: 0, pos: cam, radius: 0.001, seed: 0, color: white }];
     show.rocks = [{ id: 1, kind: 'asteroid', pos: cam, angle: 0, radius: 0.0001, baseRadius: 1, scars: [] } as unknown as Rock, ...show.rocks];
   }
 

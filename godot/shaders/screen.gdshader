@@ -15,6 +15,8 @@ uniform float hurt = 0.0; // red at the edges when badly damaged
 uniform float jolt = 0.0; // colour fringes after a hard hit
 uniform float dim = 0.0; // for menus
 uniform bool full = true; // planets and the third star layer
+uniform vec4 bodies[15]; // three planets: see src/godot/bodies.ts
+uniform vec4 lens; // a gravity well: centre (uv), radius of its throat (share of the height), strength
 
 const vec3 SUN = vec3(-0.5513, -0.6515, 0.5212);
 
@@ -22,6 +24,21 @@ vec3 star_layer(vec2 px, float parallax, float size, float bright) {
 	vec4 s = texture(stars, (px + cam * parallax) / size);
 	float tw = 0.72 + 0.28 * sin(time * (1.1 + s.a * 3.0) + s.a * 40.0);
 	return s.rgb * s.rgb * bright * tw;
+}
+
+// Dust and ice around a planet, seen from above its edge. Premultiplied; `near` is 1 on the side in front of it.
+vec4 ring(vec2 p, float radius, vec3 tint, float strength, out float near) {
+	const vec2 cs = vec2(0.9394, -0.3429);
+	vec2 q = vec2(p.x * cs.x + p.y * cs.y, (p.y * cs.x - p.x * cs.y) / 0.27) / radius;
+	near = step(0.0, q.y);
+	float t = (length(q) - 1.32) / 0.62;
+	if (t < 0.0 || t > 1.0) return vec4(0.0);
+	float lanes = textureLod(nebula, vec2(t * 0.9 + 0.13, 0.41), 1.0).r * 0.65 + textureLod(nebula, vec2(t * 3.7, 0.77), 0.0).g * 0.35;
+	float a = smoothstep(0.2, 0.75, lanes) * smoothstep(0.0, 0.06, t) * smoothstep(1.0, 0.8, t) * (1.0 - 0.85 * smoothstep(0.025, 0.012, abs(t - 0.62))) * strength;
+	// The planet's shadow lies across the far side from the sun.
+	vec2 s = normalize(SUN.xy), o = p / radius;
+	float shade = 1.0 - 0.93 * step(dot(o, s), 0.0) * smoothstep(1.03, 0.97, abs(o.x * s.y - o.y * s.x));
+	return vec4(tint * tint * (0.35 + 0.65 * lanes) * shade, 1.0) * a * 0.8;
 }
 
 // A lit ball with cloud bands and an edge of air. Returns premultiplied colour.
@@ -68,9 +85,17 @@ void fragment() {
 		}
 	}
 	uv += bend / vec2(aspect, 1.0);
-	vec2 px = (uv - 0.5) * view;
+	// A gravity well bends the light from behind it: the sky near it is drawn from further in, and past the middle from
+	// the other side. Only the sky: ships have to be where they're seen.
+	vec2 sv = uv;
+	if (lens.w > 0.0) {
+		vec2 d = (uv - lens.xy) * vec2(aspect, 1.0);
+		float l = max(length(d), 0.001), e = lens.z * 2.1;
+		sv = lens.xy + d / l * (l - e * e / l * lens.w) / vec2(aspect, 1.0);
+	}
+	vec2 px = (sv - 0.5) * view;
 
-	vec3 back = texture(sky, uv).rgb / 0.62;
+	vec3 back = texture(sky, sv).rgb / 0.62;
 	back *= back;
 	vec3 st = star_layer(px, 0.03, 590.0, 0.75);
 	if (full) st += star_layer(px.yx + 311.0, 0.016, 910.0, 0.5) + star_layer(px * 0.8 + 177.0, 0.075, 1024.0, 1.0) * 0.8;
@@ -78,16 +103,24 @@ void fragment() {
 	st *= 0.25 + 1.6 * smoothstep(0.25, 0.85, textureLod(nebula, (px + cam * 0.03) / 1900.0 + 0.61, 2.0).r);
 	back += st * (1.0 - clamp(dot(back, vec3(2.2)), 0.0, 0.8));
 	if (full) {
-		vec4 g = planet(px - vec2(view.x * 0.31, view.y * 0.30) + cam * 0.022, view.y * 0.24, vec3(0.34, 0.17, 0.10), vec3(0.95, 0.78, 0.58), vec3(0.55, 0.75, 1.0), -0.42, 0.30, 0.0);
-		back = back * (1.0 - g.a) + g.rgb;
-		vec4 m = planet(px - vec2(view.x * 0.31 - view.y * 0.36, view.y * 0.17) + cam * 0.026, view.y * 0.029, vec3(0.22, 0.24, 0.28), vec3(0.62, 0.62, 0.64), vec3(0.5, 0.7, 0.9), 0.5, 0.9, 0.4);
-		back = back * (1.0 - m.a) + m.rgb;
+		for (int i = 0; i < 15; i += 5) {
+			vec4 b = bodies[i];
+			vec2 p = px - b.xy;
+			if (b.w <= 0.0 || dot(p, p) > b.z * b.z * 4.0) continue;
+			vec4 r = vec4(0.0);
+			float near = 0.0;
+			if (bodies[i + 4].x > 0.0) r = ring(p, b.z, mix(bodies[i + 1].rgb, bodies[i + 2].rgb, 0.75), bodies[i + 4].x, near) * b.w;
+			back = back * (1.0 - r.a * (1.0 - near)) + r.rgb * (1.0 - near);
+			vec4 g = planet(p, b.z, bodies[i + 1].rgb, bodies[i + 2].rgb, bodies[i + 3].rgb, bodies[i + 1].w, bodies[i + 2].w, bodies[i + 3].w) * b.w;
+			back = back * (1.0 - g.a) + g.rgb;
+			back = back * (1.0 - r.a * near) + r.rgb * near;
+		}
 	}
 	back *= 0.86;
 
 	vec4 w = texture(world, uv);
 	if (jolt > 0.001) {
-		vec2 fringe = (uv - 0.5) * 0.012 * jolt;
+		vec2 fringe = (uv - 0.5) * 0.0065 * jolt;
 		w.r = texture(world, uv + fringe).r;
 		w.b = texture(world, uv - fringe).b;
 	}

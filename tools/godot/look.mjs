@@ -60,9 +60,10 @@ try {
       if (said !== undefined && said !== null) console.log(`${name}:`, typeof said === 'string' ? said : JSON.stringify(said));
     }
     await sleep(seconds * 1000);
+    const r = await page.evaluate('link.report()');
+    console.log(`${name}: ${r.fps} fps, script ${r.busy.toFixed(2)} ms, ${r.hulls} hulls, ${r.rocks} rocks, ${r.lights} lights, ${r.ink} marks`);
     writeFileSync(join(out, `${name}.png`), await page.screenshot());
   }
-  console.log(JSON.stringify(await page.evaluate('link.report()')));
   if (opt('shaders')) for (const [ms, names, size] of (await page.evaluate('__built')).sort((a, b) => b[0] - a[0]).slice(0, 24)) console.log(`${ms.toFixed(0).padStart(6)} ms  ${String(size).padStart(6)}  ${names}`);
 } catch (e) {
   console.error(e.message);

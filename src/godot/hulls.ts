@@ -135,7 +135,7 @@ export function buildHull(layout: readonly ModuleCell[], key: string, lamps = tr
     });
     for (const [i, dx, dy, which] of [[port, -5, -9.4, 0], [star, -5, 9.4, 1], [stern, -8.6, 0, 2]]) {
       const x = cells[i].x * CELL + dx, y = cells[i].y * CELL + dy;
-      for (const [kx, ky] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) corner(x + kx * 9, y + ky * 9, 0, 0, [kx, ky, which, i], [LAMP, 0, x, y]);
+      for (const [kx, ky] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) corner(x + kx * 9, y + ky * 9, 0, 0, [kx, ky, which, i], [LAMP, (i * 0.37) % 0.8, x, y]);
     }
   }
   const radius = cells.reduce((r, c) => Math.max(r, Math.hypot(Math.abs(c.x) + 0.5, Math.abs(c.y) + 0.5) * CELL), CELL);

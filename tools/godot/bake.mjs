@@ -4,7 +4,7 @@
  * copies its rules (module stats, ship layouts, balance, faction colours) to godot/data/rules.json:
  *
  *   node tools/godot/bake.mjs            everything
- *   node tools/godot/bake.mjs modules    only some parts: rules, modules, rocks, plating, wear, smoke, sky
+ *   node tools/godot/bake.mjs modules    only some parts: rules, modules, kit, rocks, plating, wear, smoke, sky
  *
  * The parts run side by side, each in its own page. Run it after changing module or rock art, or any of those numbers.
  */
@@ -17,7 +17,7 @@ import { openChrome } from './chrome.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = join(ROOT, 'godot/art');
-const ALL = ['rules', 'modules', 'rocks', 'plating', 'wear', 'smoke', 'sky'];
+const ALL = ['rules', 'modules', 'kit', 'rocks', 'plating', 'wear', 'smoke', 'sky'];
 const parts = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
 /** Helpers in shipArt.ts whose painted-on shading the baker replaces with real shape (Recorder in sculpt.ts). */
@@ -43,7 +43,7 @@ const shipArt = {
     const head = 'const [cv, g] = makeCanvas(W * PX, Hh * PX);';
     if (!code.includes(head)) throw new Error('turretHead() in shipArt.ts has changed: update tools/godot/bake.mjs');
     code = code.replace(head, 'void W; void Hh; const cv = null as any; const g = (globalThis as any).__head;');
-    return `${code}\nexport { MODULE_ART, turretHead, headCache };\n`;
+    return `${code}\nexport { MODULE_ART, turretHead, headCache, ${Object.keys(SWAPS).join(', ')} };\n`;
   },
 };
 
@@ -106,7 +106,7 @@ await Promise.all(parts.map(async (part) => {
   try {
     await page.until('window.ready === true', 20000, /500 \(Internal|\[exception\]/);
     const t = Date.now();
-    const r = await page.evaluate(`bake(${JSON.stringify(part)})`);
+    const r = await page.evaluate(`bake(${JSON.stringify(part)})`, 60000);
     if (r.failed?.length) console.log(`  not baked: ${r.failed.join('; ')}`);
     delete r.failed;
     if (r.rules) {
@@ -118,7 +118,7 @@ await Promise.all(parts.map(async (part) => {
     console.log(`${part}: ${((Date.now() - t) / 1000).toFixed(1)} s`);
   } catch (e) {
     failed = true;
-    console.error(`${part}: ${e.message}\n${page.logs.slice(-6).join('\n')}`);
+    console.error(`${part}: ${e.message}\n${page.logs.slice(-40).join('\n')}`);
   } finally {
     await page.close();
   }

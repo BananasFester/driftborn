@@ -10,14 +10,17 @@
 type Seg = (string | number | boolean)[];
 interface Paint { kind: 'flat' | 'metal' | 'cyl' | 'linear' | 'radial'; css: string[]; at: number[] }
 interface Op {
-  type: 'fill' | 'stroke' | 'plate' | 'pipe' | 'rivet' | 'window';
+  type: 'fill' | 'stroke' | 'plate' | 'pipe' | 'rivet' | 'window' | 'panel';
   path: Seg[];
   clips: Seg[][];
   paint: Paint;
   alpha: number;
   width: number;
   args: number[];
+  relief: Relief;
 }
+/** A shape's height set by hand: a bevel this wide, or a dome (hollow if negative) with this gloss. */
+type Relief = ['raise', height: number, bevel: number, gloss?: number] | ['dome', height: number, gloss: number] | null;
 type Style = string | { kind: Paint['kind']; css: string[]; at: number[]; addColorStop(o: number, c: string): void };
 
 export class Recorder {
@@ -28,6 +31,8 @@ export class Recorder {
   lineCap = 'butt';
   lineJoin = 'round';
   globalAlpha = 1;
+  /** For the next fills: overrides what `sculpt` would make of them. */
+  relief: Relief = null;
   shadowColor = '';
   shadowBlur = 0;
   private m = [1, 0, 0, 1, 0, 0];
@@ -105,7 +110,7 @@ export class Recorder {
     const p: Paint = typeof style === 'string' ? { kind: 'flat', css: [style], at: [] } : { kind: style.kind, css: [...style.css], at: [...style.at] };
     if (p.kind === 'radial') [p.at[0], p.at[1], p.at[3], p.at[4]] = [...this.pt(p.at[0], p.at[1]), ...this.pt(p.at[3], p.at[4])];
     else if (p.at.length) p.at = [...this.pt(p.at[0], p.at[1]), ...this.pt(p.at[2], p.at[3])];
-    this.ops.push({ type, path, clips: this.clips, paint: p, alpha: this.globalAlpha, width: this.lineWidth, args });
+    this.ops.push({ type, path, clips: this.clips, paint: p, alpha: this.globalAlpha, width: this.lineWidth, args, relief: type === 'fill' ? this.relief : null });
   }
   fill(): void {
     this.push('fill', [...this.path], this.fillStyle);
@@ -128,13 +133,14 @@ export class Recorder {
     this.push('stroke', this.box(x, y, w, h), this.strokeStyle);
   }
   /** Whole parts the art draws through helpers (see SWAPS in bake.mjs). */
-  part(type: 'plate' | 'pipe' | 'rivet' | 'window', args: number[], css = '#000000'): void {
+  part(type: 'plate' | 'pipe' | 'rivet' | 'window' | 'panel', args: number[], css = '#000000'): void {
     if (type === 'plate') {
       const [x, y, w, h, k] = args;
       const p: Seg[] = [[x + k, y], [x + w - k, y], [x + w, y + k], [x + w, y + h - k], [x + w - k, y + h], [x + k, y + h], [x, y + h - k], [x, y + k]]
         .map(([a, b], i) => [i ? 'L' : 'M', ...this.pt(a, b)]);
       this.push('plate', [...p, ['Z']], css);
-    } else if (type === 'window') this.push('window', this.box(args[0] - args[2] / 2, args[1] - args[3] / 2, args[2], args[3]), css);
+    } else if (type === 'panel') this.push('panel', this.box(args[0], args[1], args[2], args[3]), css);
+    else if (type === 'window') this.push('window', this.box(args[0] - args[2] / 2, args[1] - args[3] / 2, args[2], args[3]), css);
     else if (type === 'pipe') this.push('pipe', [['M', ...this.pt(args[0], args[1])], ['L', ...this.pt(args[2], args[3])]], css, [args[4]]);
     else this.push('rivet', [['A', ...this.pt(args[0], args[1]), args[2] * 1.25 + 0.08, 0, 7, false]], css);
   }
@@ -180,7 +186,15 @@ export function sculpt(runs: Runs, ppu: number): Sprite {
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
     const add = (x: number, y: number, r = 0) => { a = Math.min(a, x - r); b = Math.min(b, y - r); c = Math.max(c, x + r); d = Math.max(d, y + r); };
     for (const s of op.path) {
-      if (s[0] === 'A') add(s[1] as number, s[2] as number, s[3] as number);
+      if (s[0] === 'A') {
+        // Only the part of the circle that's drawn: points along it, with room for the bulge between them.
+        const [, x, y, r, a0, a1] = s as number[], back = s[6] as boolean, turn = back ? a0 - a1 : a1 - a0, TAU = Math.PI * 2;
+        const sweep = turn >= TAU ? TAU : ((turn % TAU) + TAU) % TAU;
+        for (let i = 0; i <= 16; i++) {
+          const t = a0 + ((back ? -sweep : sweep) * i) / 16;
+          add(x + Math.cos(t) * r, y + Math.sin(t) * r, r * (1 - Math.cos(sweep / 32)));
+        }
+      }
       else for (let i = 1; i + 1 < s.length; i += 2) add(s[i] as number, s[i + 1] as number);
     }
     const r = op.type === 'stroke' ? op.width / 2 : op.type === 'pipe' ? op.args[0] / 2 : 0;
@@ -276,7 +290,10 @@ export function sculpt(runs: Runs, ppu: number): Sprite {
       shape = (k) => { const t = 1 - Math.min(1, d[k] / r); return base + dh * Math.sqrt(1 - t * t); };
     };
 
-    if (op.type === 'plate') raise(0.9, 0.55);
+    if (op.relief?.[0] === 'raise') { raise(op.relief[1], op.relief[2]); gloss = op.relief[3] ?? 0.45; }
+    else if (op.relief) { dome(op.relief[1], level); gloss = op.relief[2]; }
+    else if (op.type === 'panel') { shape = () => level + 0.12; gloss = 0.93; }
+    else if (op.type === 'plate') raise(0.9, 0.55);
     else if (op.type === 'rivet') { dome(0.24, level); alpha = 0; gloss = 0.6; }
     else if (op.type === 'window') { shape = () => level - 0.25; gloss = 0.92; alpha = 1; }
     else if (op.type === 'pipe') {

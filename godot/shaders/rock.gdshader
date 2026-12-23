@@ -15,12 +15,14 @@ uniform vec3 stone_light = vec3(0.60, 0.52, 0.45);
 uniform vec3 vein = vec3(0.95, 0.60, 0.24);
 uniform vec3 crystal_dark = vec3(0.06, 0.26, 0.34);
 uniform vec3 crystal_light = vec3(0.62, 0.97, 1.0);
+uniform vec3 moon_dark = vec3(0.21, 0.21, 0.225);
+uniform vec3 moon_light = vec3(0.50, 0.50, 0.515);
 uniform vec3 void_dark = vec3(0.15, 0.07, 0.34);
 uniform vec3 void_light = vec3(0.86, 0.66, 1.0);
 
 varying vec4 v_at; // position in radii, world position
 varying flat vec2 v_rot;
-varying flat vec4 v_rock; // column and row of its picture, radius at full size, void glass
+varying flat vec4 v_rock; // column and row of its picture, radius at full size, void glass (1) or grey stone (2)
 varying flat vec2 v_cuts;
 varying flat vec4 v_shard;
 varying vec4 v_lr;
@@ -31,7 +33,7 @@ void vertex() {
 	vec2 world = MODEL_MATRIX[3].xy + turn(VERTEX, MODEL_MATRIX[0].xy);
 	v_rot = normalize(MODEL_MATRIX[0].xy);
 	float picture = mod(MODEL_MATRIX[1].x, 16.0);
-	v_rock = vec4(mod(picture, atlas_size.x), floor(picture / atlas_size.x), MODEL_MATRIX[1].y, step(31.5, MODEL_MATRIX[1].x));
+	v_rock = vec4(mod(picture, atlas_size.x), floor(picture / atlas_size.x), MODEL_MATRIX[1].y, max(0.0, floor(MODEL_MATRIX[1].x / 16.0) - 1.0));
 	v_cuts = MODEL_MATRIX[2].xy;
 	v_shard = INSTANCE_CUSTOM;
 	v_at = vec4(VERTEX, world);
@@ -48,7 +50,8 @@ void fragment() {
 	float size = v_rock.z;
 	vec4 shard = v_shard;
 	int cut_count = int(v_cuts.y + 0.5);
-	vec3 gem_dark = mix(crystal_dark, void_dark, v_rock.w), gem_light = mix(crystal_light, void_light, v_rock.w);
+	float grey = step(1.5, v_rock.w), glass = step(0.5, v_rock.w) - grey;
+	vec3 gem_dark = mix(crystal_dark, void_dark, glass), gem_light = mix(crystal_light, void_light, glass);
 	vec2 uv = (atlas_cell + clamp(p / 2.6 + 0.5, 0.004, 0.996)) / atlas_size;
 	vec4 s = texture(rock_shape, uv);
 	float px = 2.6 * size / 384.0; // world units per atlas texel
@@ -88,8 +91,8 @@ void fragment() {
 	tilt = mix(tilt, lean * 0.9 + fine, wall * 0.85);
 	vec3 n = normalize(vec3(turn(tilt, v_rot), sqrt(max(0.06, 1.0 - min(0.94, dot(s.xy * 2.0 - 1.0, s.xy * 2.0 - 1.0))))));
 	float tone = clamp(m.r * 0.72 + (t1.b - 0.5) * 0.5 + (t2.b - 0.5) * 0.3 + 0.1, 0.0, 1.0);
-	float ore = m.g * (1.0 - gem) * smoothstep(0.25, 0.6, t1.a + 0.15);
-	vec3 alb = mix(stone_dark, stone_light, tone);
+	float ore = m.g * (1.0 - gem) * smoothstep(0.25, 0.6, t1.a + 0.15) * (1.0 - grey);
+	vec3 alb = mix(mix(stone_dark, stone_light, tone), mix(moon_dark, moon_light, tone), grey);
 	alb = mix(alb, vein, ore * 0.9);
 	alb = mix(alb, stone_light * 1.05, wall * 0.5);
 	float gloss = mix(0.08, 0.72, ore);

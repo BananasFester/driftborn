@@ -88,8 +88,9 @@ export class Markers {
     }
     for (const st of game.stations) {
       const h = st.hulk, reach = h ? h.stats.radius + 22 : st.radius * 1.5 + 18, at = this.at({ x: st.pos.x, y: st.pos.y + reach });
-      if (!this.on(at, 120)) continue;
       const c = rgb(FACTIONS[st.faction].color);
+      this.ring(st.pos, st.radius + 160, c, 0.16, 16); // where docking works
+      if (!this.on(at, 120)) continue;
       ink.text(at.x, at.y + 6, st.name, 15, c, 1, 'center');
       ink.text(at.x, at.y + 23, h ? 'Your station' : `${FACTIONS[st.faction].name} · ${game.rep.standing(st.faction)}`, 12, c, 0.7, 'center', 400);
       if (h && h.hull < h.stats.maxHull) this.bar(at.x, at.y + 31, 80, 4, h.hull / h.stats.maxHull, c);
@@ -187,6 +188,7 @@ export class Markers {
 
   private reticle(): void {
     const { game, ink } = this, { x, y } = game.input.mouse, me = game.player;
+    if (!x && !y) return; // the mouse hasn't moved yet
     const armed = me.modules.some((m) => isWeapon(m.type)), c = armed ? ACCENT : LASER;
     // The slowest gun's reload: a ring of ticks that fills up.
     let wait = 0;

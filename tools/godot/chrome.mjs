@@ -70,7 +70,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
     return at ? at.callFrames.slice(0, 14).map((f) => `    ${f.functionName || '(nameless)'} ${f.url.split('/').pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber}`).join('\n') : '    (not in a script)';
   }
   /** Every call gets twelve seconds. After that the page is stuck, and the error says where. */
-  const send = (method, params) => ask(method, params, 12000).catch(async (e) => {
+  const send = (method, params, patience = 12000) => ask(method, params, patience).catch(async (e) => {
     if (!/no answer/.test(e.message)) throw e;
     throw new Error(`${e.message}: the page is stuck in\n${await stack().catch((x) => `    (${x.message})`)}`);
   });
@@ -84,8 +84,8 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
     logs,
     /** Calls `f` with every DevTools event of one kind. */
     on: (method, f) => ears.set(method, f),
-    async evaluate(expression) {
-      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    async evaluate(expression, patience) {
+      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, patience);
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
       return r.result.value;
     },

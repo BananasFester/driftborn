@@ -10,6 +10,8 @@ const int SHADOW = 3;
 const int HEAD = 4;
 const int LAMP = 5;
 const int MARK = 6;
+const int PART = 7;
+const int PART_SHADOW = 8;
 
 uniform sampler2D module_color : filter_linear_mipmap, repeat_disable;
 uniform sampler2D module_shape : filter_linear_mipmap, repeat_disable;
@@ -60,6 +62,10 @@ void vertex() {
 		if (kind == SHADOW) at += unturn(-SUN.xy, rot) * 3.6;
 		rot = turn(rot, cs);
 		local = at - CUSTOM1.zw;
+	} else if (kind == PART) {
+		rot = turn(rot, vec2(cos(CUSTOM1.y), sin(CUSTOM1.y))); // stations: every part has its own angle (stations.ts)
+	} else if (kind == PART_SHADOW) {
+		at += unturn(-SUN.xy, rot) * CUSTOM0.z;
 	} else if (kind == PLUME) {
 		// CUSTOM0.xy: 0 at the nozzle to 1 at the tip, -1..1 across. The flame grows with thrust.
 		float len = (cell.x >= 1.0 ? 0.0 : 1.0) * (9.0 + 62.0 * thrust) * (0.94 + 0.06 * sin(sim_time * 61.0 + CUSTOM1.y));
@@ -191,8 +197,9 @@ void fragment() {
 		COLOR = vec4(store(c * (0.35 + 0.9 * thrust) * lit), 0.0);
 	} else if (kind == LAMP) {
 		float d = length(v_uv.zw);
-		float blink = smoothstep(0.9, 1.0, sin(sim_time * 2.4 + v_kind.w * 0.8)) + 0.06;
-		vec3 c = v_kind.z < 0.5 ? vec3(1.0, 0.12, 0.08) : v_kind.z < 1.5 ? vec3(0.1, 1.0, 0.35) : vec3(1.0, 0.95, 0.9);
+		// Red, green, white; amber and a steady warm one on stations.
+		float blink = v_kind.z > 3.5 ? 0.75 + 0.1 * sin(sim_time * 1.3 + v_kind.y) : smoothstep(0.9, 1.0, sin(sim_time * 2.4 + v_kind.y)) + 0.06;
+		vec3 c = v_kind.z > 3.5 ? vec3(1.0, 0.78, 0.45) : v_kind.z > 2.5 ? vec3(1.0, 0.55, 0.16) : v_kind.z > 1.5 ? vec3(1.0, 0.95, 0.9) : v_kind.z > 0.5 ? vec3(0.1, 1.0, 0.35) : vec3(1.0, 0.12, 0.08);
 		COLOR = vec4(store(c * blink * lit * (exp(-d * d * 14.0) * 3.0 + exp(-d * 4.5) * 0.35) * smoothstep(1.0, 0.6, d)), 0.0);
 	} else if (kind == MARK) {
 		// Refit marks: a chevron for each level, in the ship's own light.
@@ -202,6 +209,8 @@ void fragment() {
 		float a = smoothstep(texel * 0.7, -texel * 0.7, d) * v_gone;
 		vec3 c = v_cell.x < 1.0 ? trim * trim * 0.9 * lit + paint2 * paint2 * 0.35 : vec3(0.02);
 		COLOR = vec4(store(c) * a, a);
+	} else if (kind == PART_SHADOW) {
+		COLOR = vec4(0.0, 0.0, 0.0, textureLod(module_color, v_uv.xy, 1.6).a * 0.6);
 	} else if (kind == SHADOW) {
 		float a = textureLod(module_color, v_uv.xy, 1.6).a;
 		COLOR = vec4(0.0, 0.0, 0.0, a * 0.62 * smoothstep(-0.3, 0.6, min(hole, hull_edge(v_uv.zw, bits, way))) * step(breakup, 0.0));
@@ -264,7 +273,7 @@ void fragment() {
 		alb = mix(alb, vec3(0.03, 0.028, 0.027), burnt * 0.9);
 		vec3 c = shade(alb, n, s.a, gloss * (1.0 - burnt * 0.9), 1.0 - shadow * 0.85, v_lr, v_lg, v_lb);
 		float alive = lit * (v_cell.x < 1.0 ? 1.0 : 0.0);
-		vec3 own = v_kind.z < 0.5 ? vec3(0.32, 1.0, 0.55) : v_kind.z < 1.5 ? vec3(1.0, 0.2, 0.35) : vec3(0.4, 0.75, 1.0);
+		vec3 own = v_kind.z < 0.5 ? vec3(0.32, 1.0, 0.55) : v_kind.z < 1.5 ? vec3(1.0, 0.2, 0.35) : v_kind.z < 2.5 ? vec3(0.4, 0.75, 1.0) : v_kind.z < 3.5 ? vec3(1.0, 0.42, 0.10) : vec3(1.0, 0.76, 0.42);
 		c += (trim * trim * e.r * 1.3 + window_light * window_light * e.g * 1.9 + engine * engine * e.b * (0.6 + 2.6 * thrust) + own * e.a * 2.2) * alive;
 		c += vec3(1.0, 0.33, 0.07) * (ember * 1.9 + molten * (0.5 + g.a));
 		// Around the module: its shadow and contact darkness on the plates, but not on empty space.

@@ -4,6 +4,8 @@ import './look.css';
 import { audio } from '../audio/audio';
 import { BALANCE } from '../game/balance';
 import { SAVE_KEY } from '../game/constants';
+import { spawnShip } from '../game/spawner';
+import { sitesNear } from '../game/universe';
 import { Link } from './link';
 import { Live } from './live';
 import { pinchToZoom } from './pinch';
@@ -45,7 +47,7 @@ async function start(): Promise<void> {
   pinchToZoom(game);
   audio.setCamera(game.camera);
   const link = (window.link = new Link(game));
-  Object.assign(window, { game, audio, show, balance: BALANCE });
+  Object.assign(window, { game, audio, show, balance: BALANCE, spawnShip, sitesNear }); // for the console, and tools/godot/
   link.onready = () => {
     load.style.opacity = '0';
     load.style.pointerEvents = 'none';

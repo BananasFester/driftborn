@@ -8,8 +8,10 @@ const HULL := 10 ## Floats per hull in the buffer.
 const TEX := Vector2i(256, 4)
 const GLYPHS := Vector2i(1024, 512)
 const WRECK := 8 ## Added to a style's number: torn and cut open.
+const KIT := 16 ## Added to a style's number: made of station parts.
 ## Sections of the buffer.
-enum {LIGHTS, CELLS, HULLS, ROCKS, CUTS, UNDER, PUFFS, SPARKS, CHIPS, FLARES, BOLTS, TRAILS, LOOSE, DARTS, BEAMS, SHIELDS, INK}
+enum {LIGHTS, CELLS, HULLS, ROCKS, CUTS, UNDER, PUFFS, SPARKS, CHIPS, FLARES, BOLTS, TRAILS, LOOSE, DARTS, BEAMS, SHIELDS, INK, SITES}
+const MOTES := 56
 
 class Batch:
 	var item := RenderingServer.canvas_item_create()
@@ -49,6 +51,7 @@ class Hulls:
 		parent = layer
 
 var over := CanvasLayer.new() ## Names and markers, over the finished picture.
+var motes := Look.material("motes") ## Dust drifting past: its shader does everything.
 var _batches: Dictionary[int, Batch] = {}
 var _layers: Array[Hulls] = []
 var _meshes: Dictionary[int, ArrayMesh] = {}
@@ -70,6 +73,7 @@ func setup(world: SubViewport) -> void:
 	var node := Node2D.new() # an empty canvas item for every layer hangs under this one
 	world.add_child(node)
 	var root := node.get_canvas_item()
+	_batch(SITES, root, Look.material("site", noise), Look.quad, 8)
 	_hulls(root)
 	_batch(ROCKS, root, Look.material("rock", {"rock_shape": Look.tex("rock_shape"), "rock_surface": Look.tex("rock_surface"), "rock_detail": Look.tex("rock_detail")}), Look.blob, 128)
 	_hulls(root)
@@ -85,17 +89,21 @@ func setup(world: SubViewport) -> void:
 	_batch(SPARKS, root, Look.material("spark"), Look.hexadec, 96)
 	_batch(FLARES, root, Look.material("flare", noise), Look.quad, 144)
 	_batch(SHIELDS, root, Look.material("shield"), Look.quad, 48)
+	var dust := Batch.new(root, motes, Look.quad, MOTES)
+	dust.show(MOTES)
+	_batches[-1] = dust
 	var top := Node2D.new()
 	over.add_child(top)
 	_batch(INK, top.get_canvas_item(), Look.material("ink", {"glyphs": _glyphs}), Look.quad, 640)
 	for name: String in ["light_data", "cell_data", "cut_data"]:
 		RenderingServer.global_shader_parameter_set(name, {"light_data": _lights, "cell_data": _cells, "cut_data": _cuts}[name])
-	var m: Dictionary = Look.art.modules
-	var hull := {"plating": Look.tex("plating"), "grime": Look.tex("grime"), "atlas_scale": Vector2(m.ppu / m.width, m.ppu / m.height)}
-	for t: String in ["color", "shape", "mask", "glow"]:
-		hull["module_" + t] = Look.tex("module_" + t)
-	for i in WRECK * 2:
-		_materials.append(Look.material("wreck" if i >= WRECK else "ship", hull))
+	for i in KIT + 8:
+		var from := "kit" if i >= KIT else "module"
+		var m: Dictionary = Look.art["kit" if i >= KIT else "modules"]
+		var hull := {"plating": Look.tex("plating"), "grime": Look.tex("grime"), "atlas_scale": Vector2(m.ppu / m.width, m.ppu / m.height)}
+		for t: String in ["color", "shape", "mask", "glow"]:
+			hull["module_" + t] = Look.tex("%s_%s" % [from, t])
+		_materials.append(Look.material("wreck" if i >= WRECK and i < KIT else "ship", hull))
 
 
 func _batch(which: int, parent: RID, material: ShaderMaterial, piece: ArrayMesh, room: int) -> void:
@@ -116,6 +124,8 @@ func draw(raw: PackedByteArray, f: PackedFloat32Array) -> void:
 	if f[TABLE + CUTS * 2] > 0.0:
 		_fill(_cuts, raw, int(f[TABLE + CUTS * 2]))
 	for which: int in _batches:
+		if which < 0:
+			continue
 		var b := _batches[which]
 		var o := int(f[TABLE + which * 2])
 		var n := int(f[TABLE + which * 2 + 1])
@@ -184,7 +194,7 @@ func take_styles(f: PackedFloat32Array) -> void:
 	const EACH := 22
 	for i in f.size() / EACH:
 		var o := i * EACH
-		for m: ShaderMaterial in [_materials[i], _materials[i + WRECK]]:
+		for m: ShaderMaterial in [_materials[i], _materials[i + WRECK], _materials[i + KIT]]:
 			var k := o
 			for name: String in ["base", "paint", "paint2", "trim", "engine", "window_light"]:
 				m.set_shader_parameter(name, Vector3(f[k], f[k + 1], f[k + 2]))

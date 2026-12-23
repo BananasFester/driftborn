@@ -7,6 +7,7 @@ extends Node
 var world: SubViewport
 var sky: SubViewport
 var screen: ColorRect
+var motes: ShaderMaterial ## Dust, which only needs to know about the camera.
 
 var _size := Vector2i(1280, 720)
 var _sky_mat: ShaderMaterial
@@ -76,8 +77,11 @@ func resize(to: Vector2i, full: bool) -> void:
 	_screen_mat.set_shader_parameter("full", full)
 
 
-## `f` is the frame's buffer: its header has the shock waves, the sky's colours and what the screen shader should know.
-func show(f: PackedFloat32Array, now: float, cam: Vector2, zoom: float, css: Vector2) -> void:
+## `f` is the frame's buffer (`raw` the same as bytes). Its header has the time and place, shock waves, the sky's colours,
+## planets, and what else the screen shader should know: see src/godot/link.ts.
+func show(raw: PackedByteArray, f: PackedFloat32Array, zoom: float, css: Vector2) -> void:
+	var now := f[0]
+	var cam := Vector2(f[1], f[2])
 	world.canvas_transform = Transform2D(0.0, Vector2(zoom, zoom), 0.0, Vector2(_size) * 0.5 - cam * zoom)
 	RenderingServer.global_shader_parameter_set("sim_time", now)
 	RenderingServer.global_shader_parameter_set("texel", 1.0 / zoom)
@@ -85,12 +89,13 @@ func show(f: PackedFloat32Array, now: float, cam: Vector2, zoom: float, css: Vec
 		m.set_shader_parameter("cam", cam)
 		m.set_shader_parameter("view", css)
 		m.set_shader_parameter("time", now)
-	var waves := PackedVector4Array()
-	for i in 4:
-		var o := 12 + i * 4
-		waves.append(Vector4(f[o], f[o + 1], f[o + 2], f[o + 3]))
-	_screen_mat.set_shader_parameter("waves", waves)
+	_screen_mat.set_shader_parameter("waves", raw.slice(12 * 4, 28 * 4).to_vector4_array())
+	_screen_mat.set_shader_parameter("bodies", raw.slice(96 * 4, 156 * 4).to_vector4_array())
+	_screen_mat.set_shader_parameter("lens", Vector4(f[40], f[41], f[42], f[43]))
 	_screen_mat.set_shader_parameter("jolt", f[6])
+	motes.set_shader_parameter("camera", Vector4(cam.x, cam.y, css.x, css.y))
+	motes.set_shader_parameter("drift", Vector4(f[44], f[45], f[46], f[47]))
+	motes.set_shader_parameter("zoom", f[3])
 	_screen_mat.set_shader_parameter("hurt", f[7])
 	_screen_mat.set_shader_parameter("dim", f[8])
 	var o := 28

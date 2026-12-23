@@ -9,6 +9,8 @@ import { buildHull, layoutKey, partsInOrder, type HullMesh } from './hulls';
 /** The looks a hull can have; Godot keeps one material for each (wrecks: `WRECK` higher, torn and cut open). */
 export const STYLES: ArtStyle[] = ['player', 'guild', 'reavers', 'rust', 'wayfarers', 'cartographers', 'derelict'];
 export const WRECK = 8;
+/** Added to a style's number: made of station parts. */
+export const KIT = 16;
 /** Which layer a hull is drawn in, bottom first. */
 export const STRUCTURE = 0, HULK = 1, SHIP = 2;
 
@@ -30,6 +32,16 @@ export class Meshes {
     }
     k.users++;
     return k.mesh;
+  }
+
+  /** A mesh somebody else built and looks after (stations). */
+  add(mesh: HullMesh): HullMesh {
+    this.fresh.push(mesh);
+    return mesh;
+  }
+
+  remove(mesh: HullMesh): void {
+    this.gone.push(mesh.id);
   }
 
   drop(mesh: HullMesh, now: number): void {
