@@ -1,0 +1,22 @@
+/* The page around Godot's picture. Everything else is the live game's stylesheet. */
+html,
+body {
+  background: #04070d;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+#canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  outline: none;
+}
+#game {
+  touch-action: none;
+}
+/* Blurring what's behind a panel means reading the picture back: far too slow over a moving game on a phone. */
+.panel,
+.screen,
+#dialogue {
+  backdrop-filter: none;
+}

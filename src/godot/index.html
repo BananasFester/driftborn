@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="description" content="Start as a derelict. Build a ship. Survive the drift." />
+    <meta name="theme-color" content="#04070d" />
+    <!-- On a home screen: an icon and a name, and it opens full screen like an app. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Driftborn" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="manifest.webmanifest" vite-ignore />
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" vite-ignore />
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" vite-ignore />
+    <link rel="license" href="licenses.txt" vite-ignore />
+    <title>Driftborn</title>
+    <style>
+      /* Inline so it shows before the game's code and styles have loaded. */
+      html, body { margin: 0; height: 100%; background: #04070d; overflow: hidden; }
+      #loading { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 18px; background: radial-gradient(circle at 20% 15%, #1d1a20, #04070d 60%); color: #dbe5ef; font: 15px 'Segoe UI', system-ui, -apple-system, sans-serif; transition: opacity 0.5s; }
+      #loading img { width: min(230px, 46vh); height: auto; margin-bottom: -14px; -webkit-mask: radial-gradient(closest-side, #000 74%, transparent); mask: radial-gradient(closest-side, #000 74%, transparent); }
+      #loading h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: 0.42em; text-indent: 0.42em; color: inherit; }
+      #bar { width: min(260px, 60vw); height: 3px; background: #ffffff1a; }
+      #bar i { display: block; height: 100%; width: 0; background: #ffa23f; }
+      #note { min-height: 1.3em; max-width: 32em; text-align: center; color: #8a98a8; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <canvas id="game" style="opacity: 0"></canvas>
+    <div id="ui">
+      <div id="hud" class="hidden"></div>
+      <div id="overlay"></div>
+      <div id="dialogue" class="hidden"></div>
+    </div>
+    <div id="loading"><img src="icons/logo.webp" width="480" height="480" alt="" vite-ignore /><h1>DRIFTBORN</h1><div id="bar"><i></i></div><div id="note"></div></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

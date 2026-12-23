@@ -53,10 +53,26 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
     for (const w of waiting.values()) w.fail(new Error(`${w.method}: Chrome closed the connection`));
     waiting.clear();
   };
-  const send = (method, params = {}) => new Promise((ok, fail) => {
+  const ask = (method, params = {}, patience = 0) => new Promise((ok, fail) => {
     if (ws.readyState !== WebSocket.OPEN) return fail(new Error(`${method}: Chrome is gone`));
-    waiting.set(++id, { ok, fail, method });
-    ws.send(JSON.stringify({ id, method, params }));
+    const mine = ++id;
+    waiting.set(mine, { ok, fail, method });
+    ws.send(JSON.stringify({ id: mine, method, params }));
+    if (patience) setTimeout(() => waiting.delete(mine) && fail(new Error(`${method}: no answer`)), patience).unref();
+  });
+  /** Where a page that no longer answers is stuck: stops its script, reads the stack and lets it go on. */
+  async function stack() {
+    const paused = new Promise((ok) => ears.set('Debugger.paused', ok));
+    await ask('Debugger.enable', {}, 4000);
+    ask('Debugger.pause').catch(() => undefined);
+    const at = await Promise.race([paused, sleep(4000)]);
+    ask('Debugger.disable').catch(() => undefined);
+    return at ? at.callFrames.slice(0, 14).map((f) => `    ${f.functionName || '(nameless)'} ${f.url.split('/').pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber}`).join('\n') : '    (not in a script)';
+  }
+  /** Every call gets twelve seconds. After that the page is stuck, and the error says where. */
+  const send = (method, params) => ask(method, params, 12000).catch(async (e) => {
+    if (!/no answer/.test(e.message)) throw e;
+    throw new Error(`${e.message}: the page is stuck in\n${await stack().catch((x) => `    (${x.message})`)}`);
   });
   await Promise.all([send('Runtime.enable'), send('Page.enable'), send('Log.enable')]);
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: touch });
@@ -77,7 +93,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
     async until(expression, ms = 30000, fatal = null) {
       const end = Date.now() + ms;
       while (Date.now() < end) {
-        if (await this.evaluate(expression).catch(() => false)) return true;
+        if (await this.evaluate(expression).catch((e) => { if (/stuck/.test(e.message)) throw e; })) return true;
         if (fatal && logs.some((l) => fatal.test(l))) break;
         await sleep(100);
       }
@@ -88,7 +104,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
     },
     async close() {
-      await send('Browser.close').catch(() => undefined);
+      await ask('Browser.close', {}, 3000).catch(() => undefined);
       ws.close();
       for (let i = 0; i < 20 && proc.exitCode === null; i++) await sleep(100);
       if (proc.exitCode === null) proc.kill();

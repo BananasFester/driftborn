@@ -9,6 +9,7 @@ const int RING = 2;
 const int BLAST = 3;
 const int BOLT = 4;
 const int SHELL = 5;
+const int SLUG = 6;
 
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 
@@ -33,7 +34,7 @@ void vertex() {
 			p *= 0.1 + 0.9 * (1.0 - pow(1.0 - age, 3.0));
 		} else if (kind >= BOLT) {
 			// A round grows out of the barrel, so it never shows behind it.
-			stretch = kind == BOLT ? 7.0 : 4.2;
+			stretch = kind == BOLT ? 7.0 : kind == SHELL ? 4.2 : 30.0;
 			float out_by = length(MODEL_MATRIX[1].xy) * t;
 			float half_len = min(size * stretch, out_by * 0.5 + size);
 			p = vec2(corner.x * half_len, corner.y * max(size, texel * 2.0));
@@ -79,7 +80,7 @@ void fragment() {
 		float body = abs(p.y) / mix(0.25, 1.0, tail);
 		float end = smoothstep(1.0, 0.8, x);
 		float core = smoothstep(0.42, 0.12, body) * smoothstep(-0.7, 0.4, x) * smoothstep(0.93, 0.7, x);
-		c = (c * exp(-body * body * 4.0) * tail * end * 3.4 + (kind == SHELL ? vec3(2.0, 1.5, 0.8) : c * 1.6 + vec3(0.9, 0.7, 0.5)) * core) * smoothstep(1.0, 0.7, abs(p.y));
+		c = (c * exp(-body * body * 4.0) * tail * end * 3.4 + (kind == SHELL ? vec3(2.0, 1.5, 0.8) : kind == SLUG ? vec3(2.4) : c * 1.6 + vec3(0.9, 0.7, 0.5)) * core) * smoothstep(1.0, 0.7, abs(p.y));
 		c *= smoothstep(0.0, 0.06, left);
 	}
 	COLOR = vec4(store(c * v_c.a), 0.0);

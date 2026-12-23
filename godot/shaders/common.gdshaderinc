@@ -13,6 +13,14 @@ global uniform float sim_time;
 // Row 0: x, y, height, reach. Row 1: colour times strength.
 global uniform sampler2D light_data : filter_nearest, repeat_disable;
 global uniform int light_count;
+// What changes about hulls and rocks from frame to frame (src/godot/link.ts): runs of texels, 256 to a row.
+global uniform sampler2D cell_data : filter_nearest, repeat_disable;
+global uniform sampler2D cut_data : filter_nearest, repeat_disable;
+#define CELL(i) texelFetch(cell_data, ivec2((i) & 255, (i) >> 8), 0)
+#define CUT(i) texelFetch(cut_data, ivec2((i) & 255, (i) >> 8), 0)
+// Loops over data stop here whatever the data says: a wrong number must never hang the graphics chip.
+const int MOST_LIGHTS = 32;
+const int MOST_CUTS = 24;
 // World units per rendered pixel, for edges that stay one pixel soft at any zoom.
 global uniform float texel;
 
@@ -24,7 +32,8 @@ void gather_lights(vec2 p, float z, out vec4 lr, out vec4 lg, out vec4 lb) {
 	lr = vec4(0.0);
 	lg = vec4(0.0);
 	lb = vec4(0.0);
-	for (int i = 0; i < light_count; i++) {
+	for (int i = 0; i < MOST_LIGHTS; i++) {
+		if (i >= light_count) break;
 		vec4 at = texelFetch(light_data, ivec2(i, 0), 0);
 		vec2 d = at.xy - p;
 		float q = dot(d, d) / (at.w * at.w);
