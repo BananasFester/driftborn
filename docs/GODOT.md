@@ -24,6 +24,7 @@ Godot 4.8 (Windows, self-contained) and its web export templates go in `.godot-t
 | `node tools/godot/bake.mjs [parts]` | Art and numbers from the TypeScript game into `godot/art/` and `godot/data/rules.json` |
 | `node tools/godot/soundcheck.mjs out.wav`, then `audio/check_mix.py out.wav` | Renders a scripted minute through the mixer and measures it (loudness, phone speaker, panning, distance) |
 | `.audio/venv/Scripts/python -I audio/port_sfx.py` / `port_music.py` | Builds the effects / the score into `godot/web/public/`, with reports in `.audio/build/port_sfx` and `port_music` |
+| `.audio/venv/Scripts/python -I tools/godot/icon.py` | Draws the app icon in every size, and the loading page's emblem, into `godot/web/public/icons/` |
 
 The deploy (`.github/workflows/deploy.yml`) fetches Godot with `tools/godot/setup.sh` (pinned checksums, cached) and
 builds it before the game. If that fails, the game is deployed without `/godot/` and the run shows a warning.
@@ -39,7 +40,7 @@ godot/
   src/ui/        hud (every frame), status (a few times a second), sticks (touch)
   src/sound.gd   collects sounds and sends them to the page once a frame; judges how dangerous things are
   shaders/       one per kind of thing; `common.gdshaderinc` has the lighting
-  web/           shell.html (loading page); public/ is copied next to the export: audio.js, sfx.json, music/, licenses.txt
+  web/           shell.html (loading page); public/ is copied next to the export: audio.js, sfx.json, music/, icons/, the app manifest, licenses.txt
 ```
 
 - **Rules come from the TypeScript game.** Don't type module stats, layouts or balance into Godot: change them in
@@ -55,6 +56,13 @@ godot/
   itself about 5%. A drop that doesn't help is undone: iPhones in low-power mode run browsers at 30 fps whatever is
   drawn. The readout under the radar shows both numbers; tapping it (or F3) sends in another Reaver as a stress test.
 - **Everything needs touch.** Sizes are in CSS pixels; `u` scales them to the screen. Check 844x390.
+
+## Icon
+
+MOTH, the ship's AI (off the *Lantern*), as an armoured warship with light burning through its seams, in front of an eclipse.
+It's sculpted and lit in `tools/godot/icon.py`, with the hull plating from the baked art. Phones keep the icon a page had when
+it was added to the home screen: remove it and add it again to see a new one. An iPhone's home-screen app has its own
+storage, apart from Safari's, so the switch-over has to happen at the live game's address or saves are left behind.
 
 ## Sound
 
