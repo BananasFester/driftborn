@@ -17,7 +17,8 @@ type PartName = keyof typeof ATLAS.sprites;
 /** Mesh kinds, as in hull.gdshaderinc. */
 const LAMP = 5, PART = 7, PART_SHADOW = 8;
 /** Colours of a part's own light, and of lamps. */
-const GREEN = 0, RED = 1, BLUE = 2, AMBER = 3, WARM = 4;
+const GREEN = 0, RED = 1, BLUE = 2;
+export const AMBER = 3, WARM = 4;
 const CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
 /** A piece of a ship welded on. */
@@ -58,7 +59,8 @@ export interface StationBuild {
 
 let ids = 1e6;
 
-class Parts {
+/** Collects parts into a mesh. */
+export class Parts {
   private at: number[] = [];
   private uv: number[] = [];
   private c0: number[] = [];

@@ -73,6 +73,8 @@ export class HullView {
   /** How it drifts once it has come apart. */
   vel: Vec = { x: 0, y: 0 };
   spin = 0;
+  /** 0: solid. Towards 1 it's see-through. */
+  fade = 0;
   /** Smoothed thrust. */
   power = 0;
   /** When it came apart (show time), or -1. */

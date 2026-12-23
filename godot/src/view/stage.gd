@@ -99,6 +99,7 @@ func show(raw: PackedByteArray, f: PackedFloat32Array, zoom: float, css: Vector2
 	_screen_mat.set_shader_parameter("hurt", f[7])
 	_screen_mat.set_shader_parameter("dim", f[8])
 	var o := 28
+	_sky_mat.set_shader_parameter("sun", f[84])
 	for name: String in ["deep", "mid", "high", "warm"]:
 		_sky_mat.set_shader_parameter(name, Vector3(f[o], f[o + 1], f[o + 2]))
 		o += 3

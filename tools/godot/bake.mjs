@@ -4,7 +4,7 @@
  * copies its rules (module stats, ship layouts, balance, faction colours) to godot/data/rules.json:
  *
  *   node tools/godot/bake.mjs            everything
- *   node tools/godot/bake.mjs modules    only some parts: rules, modules, kit, rocks, plating, wear, smoke, sky
+ *   node tools/godot/bake.mjs modules    only some parts: rules, modules, kit, icons, rocks, plating, wear, smoke, sky
  *
  * The parts run side by side, each in its own page. Run it after changing module or rock art, or any of those numbers.
  */
@@ -17,7 +17,7 @@ import { openChrome } from './chrome.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = join(ROOT, 'godot/art');
-const ALL = ['rules', 'modules', 'kit', 'rocks', 'plating', 'wear', 'smoke', 'sky'];
+const ALL = ['rules', 'modules', 'kit', 'icons', 'rocks', 'plating', 'wear', 'smoke', 'sky'];
 const parts = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
 /** Helpers in shipArt.ts whose painted-on shading the baker replaces with real shape (Recorder in sculpt.ts). */
@@ -101,7 +101,7 @@ const url = `${server.resolvedUrls.local[0]}tools/godot/bake.html`;
 const jsonFile = join(OUT, 'art.json');
 const art = existsSync(jsonFile) ? JSON.parse(readFileSync(jsonFile, 'utf8')) : {};
 let failed = false;
-await Promise.all(parts.map(async (part) => {
+const bake = async (part) => {
   const page = await openChrome({ url });
   try {
     await page.until('window.ready === true', 20000, /500 \(Internal|\[exception\]/);
@@ -114,6 +114,8 @@ await Promise.all(parts.map(async (part) => {
       writeFileSync(join(ROOT, 'godot/data/rules.json'), `${JSON.stringify(r.rules, null, 1)}\n`);
       delete r.rules;
     }
+    for (const [file, data] of Object.entries(r.files ?? {})) writeFileSync(join(ROOT, file), Buffer.from(data, 'base64'));
+    delete r.files;
     Object.assign(art, r);
     console.log(`${part}: ${((Date.now() - t) / 1000).toFixed(1)} s`);
   } catch (e) {
@@ -122,7 +124,12 @@ await Promise.all(parts.map(async (part) => {
   } finally {
     await page.close();
   }
-}));
-writeFileSync(jsonFile, `${JSON.stringify(art)}\n`);
+};
+const keep = () => writeFileSync(jsonFile, `${JSON.stringify(art)}\n`);
+await Promise.all(parts.filter((p) => p !== 'icons').map(bake));
+keep();
+// The icons are made from the finished module atlas.
+if (parts.includes('icons') || parts.includes('modules')) await bake('icons');
+keep();
 await server.close();
 process.exit(failed ? 1 : 0);

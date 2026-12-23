@@ -13,7 +13,7 @@ const PAD = 3;
 export const MOST = 640;
 const STRIDE = 16;
 export const ATLAS_W = 1024, ATLAS_H = 512;
-const FAMILY = '"Segoe UI", system-ui, -apple-system, sans-serif';
+const FAMILY = 'Oxanium, "Segoe UI", system-ui, -apple-system, sans-serif';
 
 interface Glyph {
   /** Its place in the atlas, and its size there, in screen pixels. */

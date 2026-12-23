@@ -94,7 +94,7 @@ void vertex() {
 	v_at = vec4(skin, rot);
 	v_cell = cell;
 	v_state = state;
-	v_rest = vec3(breakup < 0.0 ? 1.0 : smoothstep(1.0, 0.75, breakup / mix(2.2, 4.5, hash1(CUSTOM0.w + 9.1))), CELL(from + 1).xy);
+	v_rest = vec3(breakup < 0.0 ? 1.0 - CELL(from + 1).w : smoothstep(1.0, 0.75, breakup / mix(2.2, 4.5, hash1(CUSTOM0.w + 9.1))), CELL(from + 1).xy);
 	v_kind = vec4(CUSTOM1.xy, CUSTOM0.z, hash1(CUSTOM0.w + 3.7));
 	VERTEX = world;
 }

@@ -15,11 +15,12 @@
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" vite-ignore />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" vite-ignore />
     <link rel="license" href="licenses.txt" vite-ignore />
+    <link rel="preload" href="./fonts/oxanium.woff2" as="font" type="font/woff2" crossorigin />
     <title>Driftborn</title>
     <style>
       /* Inline so it shows before the game's code and styles have loaded. */
       html, body { margin: 0; height: 100%; background: #04070d; overflow: hidden; }
-      #loading { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 18px; background: radial-gradient(circle at 20% 15%, #1d1a20, #04070d 60%); color: #dbe5ef; font: 15px 'Segoe UI', system-ui, -apple-system, sans-serif; transition: opacity 0.5s; }
+      #loading { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 18px; background: radial-gradient(circle at 20% 15%, #1d1a20, #04070d 60%); color: #dbe5ef; font: 15px Oxanium, 'Segoe UI', system-ui, -apple-system, sans-serif; transition: opacity 0.5s; }
       #loading img { width: min(230px, 46vh); height: auto; margin-bottom: -14px; -webkit-mask: radial-gradient(closest-side, #000 74%, transparent); mask: radial-gradient(closest-side, #000 74%, transparent); }
       #loading h1 { margin: 0; font-size: 30px; font-weight: 600; letter-spacing: 0.42em; text-indent: 0.42em; color: inherit; }
       #bar { width: min(260px, 60vw); height: 3px; background: #ffffff1a; }

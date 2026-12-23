@@ -4,6 +4,7 @@
  */
 import { MODULE_ART, PALETTES, cylGrad, headCache, metalGrad, pipe, raisedPlate, rivet, turretHead, windows } from '../../src/render/shipArt.ts?bake';
 import { prng } from '../../src/render/noise';
+import { icons } from './icons';
 import { KIT, type Helpers } from './kit';
 import { HEIGHT_MAX, Recorder, type Runs, type Sprite } from './sculpt';
 import { CELL_PX, SPAN, rocks } from './rocks';
@@ -175,6 +176,12 @@ const parts: Record<string, () => Promise<unknown>> = {
       ...(await carve({ hull: HULL_RUNS.map((p) => draw(part, p)[0]), glow: GLOW_RUNS.map((p) => draw(part, p)[1]) }, name)), name, u: 0, v: 0,
     })));
     return { kit: await atlas(list, 'kit', 1024) };
+  },
+  /** Pictures of the modules for the interface, made from the atlas `modules` saved. */
+  async icons() {
+    const { MODULE_ORDER, STATION_ORDER } = await import('../../src/game/modules');
+    const { webp, ...rest } = await icons(['core', ...new Set([...MODULE_ORDER, ...STATION_ORDER])]);
+    return { icons: rest, files: { 'src/godot/icons.webp': webp } };
   },
   async rocks() {
     const { tex, profiles } = rocks();

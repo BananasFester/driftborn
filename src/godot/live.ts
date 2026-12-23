@@ -26,6 +26,7 @@ let asked = remembered();
 export class Live extends Game {
   private keep = 0;
   private building = false;
+  private shown = '';
   /** The paint changed since Godot last had it. */
   repaint = true;
 
@@ -69,6 +70,7 @@ export class Live extends Game {
         // Private browsing: the zoom is forgotten.
       }
     }
+    if (this.panel !== this.shown) document.body.dataset.panel = this.shown = this.panel; // for look.css
     if ((this.panel === 'build') !== this.building) {
       this.building = this.panel === 'build';
       this.surface();

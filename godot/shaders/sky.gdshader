@@ -9,6 +9,7 @@ uniform vec3 mid = vec3(0.06, 0.20, 0.40);
 uniform vec3 high = vec3(0.31, 0.62, 0.82);
 uniform vec3 warm = vec3(0.72, 0.25, 0.20);
 uniform float time;
+uniform float sun = 1.0;
 
 void fragment() {
 	vec2 px = (UV - 0.5) * view;
@@ -33,7 +34,7 @@ void fragment() {
 	// Sunlight scattered through it all, from the upper left.
 	float s = 1.0 - clamp(length((px + view * vec2(0.44, 0.42)) / 820.0), 0.0, 1.0);
 	float haze = 0.45 + 0.75 * cloud * (1.0 - dust * 0.7);
-	col += vec3(0.62, 0.36, 0.34) * s * s * 0.26 * haze + vec3(1.0, 0.70, 0.38) * pow(s, 4.0) * 0.55 * haze + vec3(1.0, 0.9, 0.7) * pow(s, 12.0) * 0.9;
+	col += (vec3(0.62, 0.36, 0.34) * s * s * 0.26 * haze + vec3(1.0, 0.70, 0.38) * pow(s, 4.0) * 0.55 * haze + vec3(1.0, 0.9, 0.7) * pow(s, 12.0) * 0.9) * sun;
 	float grain = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	COLOR = vec4(col * 0.62 + (grain - 0.5) / 255.0, 1.0);
 }

@@ -1,17 +1,19 @@
 import { fromAngle, type Vec } from '../core/vec';
-import type { Particle, Pickup, PickupKind, Projectile, Rock, Scar, Station } from '../game/entities';
+import type { Particle, Pickup, PickupKind, Projectile, Rock, Scar } from '../game/entities';
 import type { Game } from '../game/game';
 import { isWeapon, rarityColor } from '../game/modules';
 import type { PlacedModule, Ship } from '../game/ship';
 import { RESOURCE_INFO } from '../game/types';
 import { SITE_INFO, type Site } from '../game/universe';
 import { PALETTES, type ArtStyle } from '../render/shipArt';
-import { BLAST, BOLT, Bursts, DUST, FIRE, GLASS, GLOW, MUZZLE, PLATE, RING, SHELL, SLUG, SMOKE, STONE } from './bursts';
+import { BLAST, BOLT, DUST, FIRE, GLASS, GLOW, MUZZLE, PLATE, RING, SHELL, SLUG, SMOKE, STONE } from './bursts';
 import { rgb, type Rgb } from './colors';
-import { Lights, type Box, type Flash } from './lights';
-import { layoutKey, type HullMesh } from './hulls';
+import { layoutKey } from './hulls';
+import type { Box, Flash } from './lights';
+import { Picture, type Loose, type Streak } from './picture';
+import { StationView } from './places';
 import { wreckLayout } from './rocks';
-import { buildBeacon, buildStation, type Glow, type Tier } from './stations';
+import { buildBeacon } from './stations';
 import { HULK, HullView, KIT, Meshes, SHIP, STRUCTURE, STYLES, WRECK } from './views';
 
 /**
@@ -51,111 +53,14 @@ interface Round {
   streak: Streak | null;
 }
 
-/** A line of light that stays for a moment: a rail slug's path, or lightning. */
-export interface Streak {
-  from: Vec;
-  to: Vec;
-  color: Rgb;
-  width: number;
-  born: number;
-  life: number;
-  /** Straight (0) or forked like lightning (1). */
-  forked: number;
-}
-
-/** A piece of a rock that broke up. */
-export interface Shard {
-  rock: Rock;
-  pos: Vec;
-  vel: Vec;
-  angle: number;
-  spin: number;
-  radius: number;
-  at: number;
-  half: number;
-  size: number;
-  born: number;
-}
-
-export interface Ripple {
-  view: HullView;
-  dir: Vec;
-  born: number;
-  strength: number;
-}
-
-export interface Loose {
-  kind: number;
-  seed: number;
-  size: number;
-  color: Rgb;
-  pos: Vec;
-  spin: number;
-}
-
-/** A rock that isn't one of the game's: the middle of a station. */
-export interface Stone {
-  cell: number;
-  pos: Vec;
-  angle: number;
-  radius: number;
-}
-
-/** A place drawn by site.gdshader: a gravity well (0), an ion storm (1), a beacon's song (2). */
-export interface Haze {
-  kind: number;
-  pos: Vec;
-  radius: number;
-  seed: number;
-  color: Rgb;
-}
-
-interface Standing {
-  tiers: { tier: Tier; below: HullView | null; above: HullView | null; pods: HullView[] }[];
-  seen: number;
-}
-
-export interface Wave {
-  at: Vec;
-  born: number;
-  reach: number;
-  push: number;
-  life: number;
-}
-
-export class Show {
+export class Show extends Picture {
   /** The effects' own clock. It stands still while the game does, and never goes back. */
   now = 1;
   /** Counts frames. */
   tick = 0;
-  /** What's drawn from the page this frame: the camera with its shake, and the size of the view. */
-  cam: Vec = { x: 0, y: 0 };
-  zoom = 1;
-  readonly under = new Bursts(64);
-  readonly puffs = new Bursts(96);
-  readonly sparks = new Bursts(96);
-  readonly chips = new Bursts(64);
-  readonly flares = new Bursts(144);
-  readonly bolts = new Bursts(224);
-  readonly trails = new Bursts(256);
-  readonly lights = new Lights();
   readonly meshes = new Meshes();
 
-  /** On screen this frame, bottom first. */
-  hulls: HullView[] = [];
-  rocks: Rock[] = [];
-  stones: Stone[] = [];
-  hazes: Haze[] = [];
-  shards: Shard[] = [];
-  loose: Loose[] = [];
-  darts: Loose[] = [];
-  beams: { from: Vec; to: Vec; color: Rgb; width: number; power: number; mining: number }[] = [];
-  streaks: Streak[] = [];
-  ripples: Ripple[] = [];
-  waves: Wave[] = [];
-
   trauma = 0;
-  jolt = 0;
   /** Seconds of slowed time left after something big. */
   freeze = 0;
   kick: Vec = { x: 0, y: 0 };
@@ -168,7 +73,7 @@ export class Show {
   private broken: HullView[] = [];
   private later: { at: number; what: () => void }[] = [];
   private readonly loot = new Map<Pickup, number>();
-  private readonly standing = new Map<string, Standing>();
+  private readonly standing = new Map<string, StationView>();
   private beacon: { stone: HullView; ring: HullView } | null = null;
   /** When each cut was made, counted without the clock's turnovers (see `rewind`). */
   private readonly cutAt = new WeakMap<Scar, number>();
@@ -181,7 +86,7 @@ export class Show {
 
   /** Everything on screen goes: a new game, or another save. */
   clear(): void {
-    for (const b of this.all()) b.clear();
+    for (const b of this.pools) b.clear();
     this.lights.clear();
     this.rounds.clear();
     for (const v of this.views.values()) this.meshes.drop(v.mesh, this.now);
@@ -197,10 +102,6 @@ export class Show {
     this.waves = [];
     this.trauma = this.jolt = this.freeze = 0;
     this.contact = null;
-  }
-
-  all(): Bursts[] {
-    return [this.under, this.puffs, this.sparks, this.chips, this.flares, this.bolts, this.trails];
   }
 
   seen(margin = 0): Box {
@@ -228,7 +129,7 @@ export class Show {
     this.epoch += by;
     this.now -= by;
     this.calm -= by;
-    for (const b of this.all()) b.rewind(by);
+    for (const b of this.pools) b.rewind(by);
     this.lights.rewind(by);
     for (const l of this.later) l.at -= by;
     for (const r of this.rounds.values()) {
@@ -251,7 +152,7 @@ export class Show {
     const step = running ? dt : 0;
     this.now += step;
     if (this.now > 4096) this.rewind(4000);
-    const now = this.now;
+    const now = (this.clock = this.now);
     if (this.later.length) {
       const due = this.later.filter((l) => l.at <= now);
       this.later = this.later.filter((l) => l.at > now);
@@ -295,6 +196,7 @@ export class Show {
 
   /** The camera, with the shake and shoves that only the picture gets. */
   private look(game: Game, step: number): void {
+    this.eye = game.camera.pos;
     const c = game.camera, t = this.now * 31, amp = step > 0 ? this.trauma * this.trauma * 15 : 0;
     this.zoom = c.zoom;
     this.cam = {
@@ -407,53 +309,15 @@ export class Show {
       const reach = st.radius * 1.75;
       if (st.hulk || st.pos.x < box.x0 - reach || st.pos.x > box.x1 + reach || st.pos.y < box.y0 - reach || st.pos.y > box.y1 + reach) continue;
       let v = this.standing.get(st.id);
-      if (!v) this.standing.set(st.id, (v = this.raise(st)));
+      if (!v) this.standing.set(st.id, (v = new StationView(st, this.meshes)));
       v.seen = this.tick;
-      for (const { tier, below, above, pods } of v.tiers) {
-        const a = st.angle * tier.spin, c = Math.cos(a), n = Math.sin(a);
-        const world = (p: Vec): Vec => ({ x: st.pos.x + p.x * c - p.y * n, y: st.pos.y + p.x * n + p.y * c });
-        if (below) this.stand(below, st.pos, a, 1);
-        if (tier.stone) this.stones.push({ cell: tier.stone.cell, pos: st.pos, angle: a + tier.stone.turn, radius: tier.stone.radius });
-        pods.forEach((p, i) => this.stand(p, world(tier.pods[i].at), a + tier.pods[i].turn, tier.pods[i].scale));
-        if (above) this.stand(above, st.pos, a, 1);
-        for (const g of tier.glows) this.glowOf(g, world(g.at));
-      }
+      v.draw(this, st.pos, st.angle);
     }
     for (const [id, v] of this.standing) {
       if (this.tick - v.seen < 900) continue;
       this.standing.delete(id);
-      for (const t of v.tiers) {
-        for (const k of [t.below, t.above]) if (k) this.meshes.remove(k.mesh);
-        for (const p of t.pods) this.meshes.drop(p.mesh, this.now);
-      }
+      v.drop(this.now);
     }
-  }
-
-  private stand(v: HullView, at: Vec, angle: number, scale: number): void {
-    v.place(at, angle, scale);
-    this.hulls.push(v);
-  }
-
-  private glowOf(g: Glow, at: Vec): void {
-    const on = g.phase < 0 ? 0.92 + 0.08 * Math.sin(this.now * 7 + at.x) : clamp((Math.sin(this.now * 2.4 + g.phase) - 0.9) / 0.1, 0, 1);
-    this.lights.add(at.x, at.y, g.z, g.reach, g.color, g.power * on);
-  }
-
-  /** Builds what a station is drawn with, the first time it comes into view. */
-  private raise(st: Station): Standing {
-    const { style, tiers } = buildStation(st), look = KIT + STYLES.indexOf(style);
-    const view = (m: HullMesh | null, layer: number): HullView | null => (m ? new HullView(this.meshes.add(m), look, layer) : null);
-    return {
-      seen: this.tick,
-      tiers: tiers.map((tier) => ({
-        tier, below: view(tier.below, STRUCTURE), above: view(tier.above, HULK),
-        pods: tier.pods.map((p) => {
-          const dead = p.style === 'derelict', v = new HullView(this.meshes.take(p.layout, false), STYLES.indexOf(p.style) + (dead ? WRECK : 0), HULK);
-          if (dead) for (let o = 0; o < v.cells.length; o += 4) v.cells[o] = rand(0.4, 1);
-          return v;
-        }),
-      })),
-    };
   }
 
   private sites(game: Game, box: Box): void {
@@ -481,14 +345,10 @@ export class Show {
     }
     const color = rgb(SITE_INFO.beacon.color), beat = 0.7 + 0.3 * Math.sin(this.now * 2);
     this.hazes.push({ kind: 2, pos: s.pos, radius: 440, seed: known ? 1 : 0, color });
-    this.stand(this.beacon.ring, s.pos, this.now * 0.15, 1);
-    this.stand(this.beacon.stone, s.pos, 0, 1);
+    this.beacon.ring.place(s.pos, this.now * 0.15, 1);
+    this.beacon.stone.place(s.pos, 0, 1);
+    this.hulls.push(this.beacon.ring, this.beacon.stone);
     this.lights.add(s.pos.x, s.pos.y - 8, 26, 260, color, 1.7 * beat);
-  }
-
-  /** The nearest gravity well on screen: light bends around it (screen.gdshader). */
-  get lens(): Haze | null {
-    return this.hazes.find((h) => h.kind === 0) ?? null;
   }
 
   // -------------------------------------------------------------------------------------------- ships

@@ -6,6 +6,7 @@ import { BALANCE } from '../game/balance';
 import { SAVE_KEY } from '../game/constants';
 import { spawnShip } from '../game/spawner';
 import { sitesNear } from '../game/universe';
+import { dress } from './dress';
 import { Link } from './link';
 import { Live } from './live';
 import { pinchToZoom } from './pinch';
@@ -43,7 +44,10 @@ function borrowSave(): void {
 async function start(): Promise<void> {
   audio.init();
   borrowSave();
+  // Letters over the world are drawn from this font too (ink.ts): it has to be there first.
+  await Promise.race([Promise.all([400, 600, 700].map((w) => document.fonts.load(`${w} 13px Oxanium`))), new Promise((r) => setTimeout(r, 2500))]);
   const game = new Live($('game') as HTMLCanvasElement);
+  dress(game);
   pinchToZoom(game);
   audio.setCamera(game.camera);
   const link = (window.link = new Link(game));

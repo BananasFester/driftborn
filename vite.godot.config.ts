@@ -13,8 +13,12 @@ const swaps = new Map(
   Object.entries({
     'render/renderer.ts': 'renderer.ts',
     'render/rockArt.ts': 'rockArt.ts',
+    'render/shipArt.ts': 'shipArt.ts',
     'render/stationArt.ts': 'stationArt.ts',
     'game/fx.ts': 'fx.ts',
+    'ui/hud.ts': 'hud.ts',
+    'ui/screens.ts': 'screens.ts',
+    'ui/starmap.ts': 'starmap.ts',
   }).map(([from, to]) => [`${src}/${from}`, `${src}/godot/swaps/${to}`]),
 );
 

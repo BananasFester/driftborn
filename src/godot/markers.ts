@@ -34,7 +34,8 @@ export class Markers {
 
   draw(): void {
     const { game, show } = this;
-    if (!game.started || game.cinematic || game.panel === 'build') return;
+    // Behind a panel that fills the screen, names would only be in the way.
+    if (!game.started || game.cinematic || !['none', 'station', 'dead'].includes(game.panel)) return;
     const c = game.camera;
     this.z = show.zoom;
     this.w = c.w;
