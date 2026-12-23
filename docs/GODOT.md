@@ -19,7 +19,7 @@ Godot 4.8 (Windows, self-contained) and its web export templates go in `.godot-t
 |---|---|
 | `node tools/godot/build.mjs` | Exports the web build to `public/godot/` (gitignored); then `npm run dev` serves it at `/godot/index.html` |
 | `node tools/godot/drive.mjs [--touch] [--shots=folder]` | Plays the web build with real input for a minute and checks it: start, sound, flying, mining, a fight, turning the phone |
-| `node tools/godot/play.mjs crowd --phone --cpu=4 [--shot=x.png]` | Frame times of a scripted scene (`fly`, `mine`, `fight`, `burst`, `crowd`, `title`), with the CPU slowed. `--url=` tests the live page |
+| `node tools/godot/play.mjs crowd --phone --cpu=4 [--shot=x.png]` | Frame times of a scripted scene (`fly`, `mine`, `fight`, `burst`, `crowd`, `title`), with the CPU slowed. `--software` imitates a weak graphics card, `--cap=30` low-power mode, `--gpu` times each pass, `--url=` tests the live page |
 | `node tools/godot/parity.mjs 200` | The same fights in both versions, side by side. Run it after touching rules in either |
 | `node tools/godot/bake.mjs [parts]` | Art and numbers from the TypeScript game into `godot/art/` and `godot/data/rules.json` |
 | `node tools/godot/soundcheck.mjs out.wav`, then `audio/check_mix.py out.wav` | Renders a scripted minute through the mixer and measures it (loudness, phone speaker, panning, distance) |
@@ -50,8 +50,10 @@ godot/
   targets. `screen.gdshader` adds bloom, distortion and tone mapping and undoes it.
 - **Particles** are single MultiMesh instances holding up to 16 bits of debris, moved in the vertex shader. Nothing
   about them runs in GDScript after they're fired.
-- **Quality** drops by itself (world resolution 100, 80, 65, 50%) when the frame rate stays under 50. The readout under
-  the radar shows it; tapping it (or F3) sends in another Reaver as a stress test.
+- **Quality** drops by itself (100, 75, 58, 45% of the resolution) when the frame rate stays under 50. It shrinks the
+  page's canvas, because the full-screen passes are nearly all of the work (`play.mjs --gpu` times them) and the world
+  itself about 5%. A drop that doesn't help is undone: iPhones in low-power mode run browsers at 30 fps whatever is
+  drawn. The readout under the radar shows both numbers; tapping it (or F3) sends in another Reaver as a stress test.
 - **Everything needs touch.** Sizes are in CSS pixels; `u` scales them to the screen. Check 844x390.
 
 ## Sound

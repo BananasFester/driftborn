@@ -118,10 +118,9 @@ try {
   check(won && g.kills > 0, `the Reaver is beaten (${g.kills} kill${g.kills === 1 ? '' : 's'}, hull down to ${(worst * 100).toFixed(0)}%, music reached danger ${danger})`);
   await snap('4_after');
   if (touch) await thumbs({ 1: null, 2: null }); else { await keys([]); await mouse([640, 300], 'none'); }
-  await sleep(400);
-  const a = await game();
-  await sleep(700);
-  check((await game()).shots === 0 && a.state === 'fly', 'letting go stops the guns');
+  await sleep(500);
+  g = await game();
+  check(g.state === 'fly' && !g.fire && g.thrust === 0, 'letting go stops the guns and the engines');
 
   if (touch) {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
@@ -131,7 +130,8 @@ try {
     await sleep(700);
     await snap('6_back');
     const size = await page.evaluate("[document.getElementById('canvas').width, document.getElementById('canvas').height].join('x')");
-    check(size === '1688x780', `turning the phone and back leaves the picture at ${size}`);
+    const { sharp } = await game(); // on a busy machine the game may have lowered its resolution
+    check(size === `${Math.floor(1688 * sharp)}x${Math.floor(780 * sharp)}`, `turning the phone and back leaves the picture at ${size}`);
   } else {
     await keys(['M']); await keys([]);
     await sleep(300);

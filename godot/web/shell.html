@@ -26,10 +26,12 @@ $GODOT_HEAD_INCLUDE
 <canvas id="canvas" tabindex="0"></canvas>
 <div id="load"><h1>DRIFTBORN</h1><div id="bar"><i></i></div><div id="note"></div></div>
 <script>
-// Phones report up to three device pixels per point. Two is as sharp as this game needs, at under half the work.
+// Phones report up to three device pixels per point. Two is as sharp as this game needs, at under half the work. When a
+// device can't keep up, the game lowers `sharpness` (main.gd): the canvas shrinks and the browser scales it up for free.
+window.sharpness = 1;
 {
   const real = Object.getOwnPropertyDescriptor(Window.prototype, 'devicePixelRatio') || Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
-  if (real && real.get) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(2, real.get.call(window)) });
+  if (real && real.get) Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(2, real.get.call(window)) * window.sharpness });
 }
 // How far to keep clear of the notch and the home bar.
 window.insets = () => {

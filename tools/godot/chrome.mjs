@@ -11,13 +11,13 @@ const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Opens one page. `dpr` and `touch` imitate a phone; `cpu` slows the page's scripts by that factor. */
-export async function openChrome({ url, width = 1280, height = 720, dpr = 1, touch = false, cpu = 1, sound = false }) {
+export async function openChrome({ url, width = 1280, height = 720, dpr = 1, touch = false, cpu = 1, sound = false, software = false }) {
   const profile = mkdtempSync(join(tmpdir(), 'driftborn-godot-'));
   const proc = spawn(
     CHROME,
     [
       '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
-      '--hide-scrollbars', '--mute-audio', `--window-size=${width},${height}`, '--use-angle=d3d11', '--ignore-gpu-blocklist',
+      '--hide-scrollbars', '--mute-audio', `--window-size=${width},${height}`, `--use-angle=${software ? 'swiftshader' : 'd3d11'}`, ...(software ? ['--enable-unsafe-swiftshader'] : []), '--ignore-gpu-blocklist',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
       ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : []), 'about:blank',
     ],
@@ -90,7 +90,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
       for (let i = 0; i < 20 && proc.exitCode === null; i++) await sleep(100);
       if (proc.exitCode === null) proc.kill();
       await sleep(200);
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try { rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch { /* Chrome is still letting go of it: Windows clears the temp folder */ }
     },
   };
 }

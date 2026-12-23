@@ -35,7 +35,7 @@ func _draw() -> void:
 		write(Vector2(cx + 11, at.y + 78), str(sim.cargo[k]), 11, Color(c, 0.95), HORIZONTAL_ALIGNMENT_LEFT, null, false)
 		cx += 39.0
 	_radar(sim, p, Vector2(css.x - pad.z - 66, pad.y + 66), 52.0)
-	var fps: String = "%d fps  %d%%" % [game.fps, roundi(game.frame.sharpness * 100)]
+	var fps: String = "%d fps  %d%%" % [game.fps, roundi(game.SHARP[game.quality] * 100)]
 	write(Vector2(css.x - pad.z - 14, pad.y + 138), fps, 11, DIM if game.fps >= 50 else Color(1.0, 0.65, 0.35), HORIZONTAL_ALIGNMENT_RIGHT)
 	write(Vector2(css.x - pad.z - 14, pad.y + 166), "sound on" if game.sound.on else "sound off", 11, DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 

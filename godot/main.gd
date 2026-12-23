@@ -1,7 +1,7 @@
 extends Node
 ## The playable slice: fly, shoot, mine, and a Reaver that keeps coming back.
 
-const SHARP: Array[float] = [1.0, 0.8, 0.65, 0.5]
+const SHARP: Array[float] = [1.0, 0.75, 0.58, 0.45] ## The picture's resolution at each step of `quality`.
 
 var sim: Sim
 var show: Show
@@ -26,6 +26,10 @@ var closeup := 1.0 ## 1 on the title screen, easing to 0 in flight: how far the 
 var _slow := 0.0 ## Seconds of low frame rate in a row.
 var _quick := 0.0
 var _raises := 0
+var _trial := 0.0 ## Seconds left to see whether the last drop in quality helped.
+var _before := 0 ## The frame rate before it.
+var _rest := 0.0 ## Seconds until quality may drop again.
+var _patience := 10.0
 var _ticks := 0
 var _tick_time := 0.0
 var _watched := false ## The address ends in ?debug: tell the page what's going on, for tools/godot/drive.mjs.
@@ -80,17 +84,20 @@ func begin() -> void:
 	sound.ui(&"launch")
 
 
-## Fits everything to the window. The game draws at the screen's own resolution, scaled by `quality`.
+## Fits everything to the window. The page's canvas has the screen's own resolution, scaled by `quality`: most of the
+## work is in the passes that cover the whole picture, so nothing smaller than all of it helps. (Outside the browser,
+## only the world view shrinks.)
 func fit() -> void:
+	var web := OS.has_feature("web")
 	var size := get_window().size
 	ratio = 1.0
-	if OS.has_feature("web"):
-		ratio = maxf(1.0, DisplayServer.screen_get_scale())
+	if web:
+		ratio = maxf(0.3, DisplayServer.screen_get_scale())
 		var pads := str(JavaScriptBridge.eval("window.insets ? window.insets() : '0,0,0,0'")).split(",")
 		sticks.pad = Vector4(float(pads[0]), float(pads[1]), float(pads[2]), float(pads[3]))
 	css = Vector2(size) / ratio
 	sticks.css = css
-	frame.resize(size, SHARP[quality], quality < 3)
+	frame.resize(size, 1.0 if web else SHARP[quality], quality < 3)
 	show.lights.limit = [24, 18, 14, 10][quality]
 	for h: Hud in [hud, status]:
 		h.u = ratio
@@ -154,7 +161,7 @@ func _publish() -> void:
 			foe = s
 	JavaScriptBridge.eval("window.game=" + JSON.stringify({
 		"state": state, "x": p.pos.x, "y": p.pos.y, "angle": p.angle, "speed": p.vel.length(), "hull": p.hull / p.max_hull, "shots": sim.shots.size(),
-		"cargo": sim.cargo_used(), "kills": sim.kills, "fps": fps, "sharp": frame.sharpness, "beam": sim.controls.mine, "danger": sound.danger,
+		"cargo": sim.cargo_used(), "kills": sim.kills, "fps": fps, "sharp": SHARP[quality], "beam": sim.controls.mine, "fire": sim.controls.fire, "thrust": sim.controls.thrust, "danger": sound.danger,
 		"cam": [frame.cam.x, frame.cam.y], "scale": frame.zoom / ratio, "reach": p.mining_reach,
 		"rock": [rock.pos.x, rock.pos.y, rock.radius] if rock else null,
 		"foe": [foe.pos.x, foe.pos.y, foe.hull / foe.max_hull] if foe else null,
@@ -288,14 +295,31 @@ func _pace(delta: float) -> void:
 	_tick_time = 0.0
 	if demo and not OS.has_feature("web"):
 		return
-	_slow = _slow + 0.5 if fps < 50 else 0.0
+	if _trial > 0.0:
+		_trial -= 0.5
+		if _trial <= 0.0 and fps < _before * 1.1:
+			# Fewer pixels made no difference: something else sets the pace, like a phone's low-power mode, which runs
+			# browsers at 30. Take the sharper picture back, and wait longer each time before trying again.
+			_patience *= 3.0
+			_rest = _patience
+			_sharpen(-1)
+		return
+	_rest -= 0.5
+	_slow = _slow + 0.5 if fps < 50 and _rest <= 0.0 else 0.0
 	_quick = _quick + 0.5 if fps >= 58 else 0.0
 	if _slow >= 1.5 and quality < SHARP.size() - 1:
-		quality += 1
 		_slow = 0.0
-		fit()
+		_before = fps
+		_trial = 2.0
+		_sharpen(1)
 	elif _quick >= 12.0 and quality > 0 and _raises < 2:
-		quality -= 1
 		_raises += 1
 		_quick = 0.0
-		fit()
+		_sharpen(-1)
+
+
+func _sharpen(step: int) -> void:
+	quality += step
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.sharpness=%.2f" % SHARP[quality]) # the canvas follows on the next frame
+	fit()
