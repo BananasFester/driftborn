@@ -11,6 +11,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = normalizePath(resolve(root, 'src'));
 const swaps = new Map(
   Object.entries({
+    'audio/audio.ts': 'audio.ts',
     'render/renderer.ts': 'renderer.ts',
     'render/rockArt.ts': 'rockArt.ts',
     'render/shipArt.ts': 'shipArt.ts',
@@ -31,11 +32,8 @@ const stand: Plugin = {
     return (found && swaps.get(normalizePath(found.id))) ?? null;
   },
   transform(code, id) {
-    const file = normalizePath(id);
-    // The sounds are the live game's, one folder up.
-    if (file.startsWith(`${src}/audio/`)) return code.replaceAll("'audio/sfx.json'", "'../audio/sfx.json'").replaceAll('"audio/music/', '"../audio/music/');
     // The preview must never write over the live game's save.
-    if (file !== `${src}/game/constants.ts`) return null;
+    if (normalizePath(id) !== `${src}/game/constants.ts`) return null;
     if (!code.includes("'driftborn.save.v1'")) throw new Error('SAVE_KEY has moved: the preview would share the live save');
     return code.replace("'driftborn.save.v1'", "'driftborn.preview.save'");
   },

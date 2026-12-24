@@ -7,7 +7,7 @@ import { rgb, type Rgb } from './colors';
 import { Ink, MOST as INKS } from './ink';
 import type { Live } from './live';
 import { Markers, prepare } from './markers';
-import { Pace } from './pace';
+import { Pace, SHARP } from './pace';
 import { pulse, ratio } from './page';
 import type { Loose, Picture } from './picture';
 import { variant } from './rocks';
@@ -182,7 +182,7 @@ export class Link {
     this.solids(S_DARTS, pic.darts, DARTS);
     this.beams();
     this.shields();
-    this.ink.begin(ratio() * [1, 0.75, 0.58, 0.45][this.pace.quality]);
+    this.ink.begin(ratio() * SHARP[this.pace.quality]);
     if (rehearsing) prepare(this.ink);
     this.markers.draw();
     if (this.ink.count) out.set(this.ink.data, this.room(S_INK, this.ink.count, INKS * STRIDE));

@@ -5,6 +5,7 @@ import type { PlacedModule, Ship } from '../game/ship';
 import type { Livery } from '../render/livery';
 import { ratio } from './page';
 import { show } from './show';
+import { audio } from './swaps/audio';
 
 /** World units from the top of the screen to the bottom at normal zoom, whatever the screen. */
 const TALL = 760;
@@ -97,8 +98,10 @@ export class Live extends Game {
     if (ship.dead) return;
     const shielded = ship.shield > 0, was = ship.offline.slice();
     show.quiet++;
+    audio.hushed++;
     super.damageShip(ship, amount, from, at);
     show.quiet--;
+    audio.hushed--;
     show.struck(ship, amount, from, at, shielded, ship.offline.filter((m) => !was.includes(m)));
   }
 

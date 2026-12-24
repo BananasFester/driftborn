@@ -1,0 +1,90 @@
+{
+ "reach": {
+  "title": "Cold Reach",
+  "bpm": 96.0,
+  "beats": 4,
+  "lead": 0.5,
+  "seconds": 40.0,
+  "key": "D",
+  "layers": [
+   "bed",
+   "song",
+   "song2",
+   "tension",
+   "fight",
+   "fury"
+  ]
+ },
+ "ember": {
+  "title": "Iron and Ash",
+  "bpm": 72.0,
+  "beats": 4,
+  "lead": 0.5,
+  "seconds": 53.333333,
+  "key": "E",
+  "layers": [
+   "bed",
+   "song",
+   "song2",
+   "tension",
+   "fight",
+   "fury"
+  ]
+ },
+ "vast": {
+  "title": "The Long Dark",
+  "bpm": 60.0,
+  "beats": 4,
+  "lead": 0.5,
+  "seconds": 48.0,
+  "key": "A",
+  "layers": [
+   "bed",
+   "song",
+   "song2",
+   "tension",
+   "fight",
+   "fury"
+  ]
+ },
+ "hollow": {
+  "title": "The Hollow",
+  "bpm": 54.0,
+  "beats": 4,
+  "lead": 0.5,
+  "seconds": 53.333333,
+  "key": "E",
+  "layers": [
+   "bed",
+   "song",
+   "song2",
+   "tension",
+   "fight",
+   "fury"
+  ]
+ },
+ "haven": {
+  "title": "Haven",
+  "bpm": 76.0,
+  "beats": 3,
+  "lead": 0.5,
+  "seconds": 56.842109,
+  "key": "F",
+  "layers": [
+   "bed",
+   "song",
+   "song2"
+  ]
+ },
+ "title": {
+  "title": "Driftborn",
+  "bpm": 66.0,
+  "beats": 4,
+  "lead": 0.5,
+  "seconds": 116.363628,
+  "key": "D",
+  "layers": [
+   "song"
+  ]
+ }
+}

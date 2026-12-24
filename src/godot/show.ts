@@ -14,6 +14,7 @@ import { Picture, type Loose, type Streak } from './picture';
 import { StationView } from './places';
 import { wreckLayout } from './rocks';
 import { buildBeacon } from './stations';
+import { audio } from './swaps/audio';
 import { HULK, HullView, KIT, Meshes, SHIP, STRUCTURE, STYLES, WRECK } from './views';
 
 /**
@@ -188,7 +189,7 @@ export class Show extends Picture {
     this.waves = this.waves.filter((w) => now - w.born < w.life);
     this.lights.commit(now);
     this.trauma = Math.max(0, this.trauma - step * 1.5);
-    this.jolt = Math.max(0, this.jolt - step * 3);
+    audio.jolt = this.jolt = Math.max(0, this.jolt - step * 3);
     this.freeze = Math.max(0, this.freeze - dt);
     this.kick = by(this.kick, Math.exp(-11 * step));
     this.contact = null;
@@ -715,13 +716,14 @@ export class Show extends Picture {
     const now = this.now, me = s.isPlayer, v = this.views.get(s);
     const near = !this.far(s.pos, s.stats.radius + 60);
     const module = at && 'type' in at ? at : null;
+    const beam = this.game?.beams.at(-1), splash = this.blast === this.tick && !this.contact;
+    const ray = module && !this.contact && !splash && beam?.hit ? beam : null;
+    const where = !module ? ((at as Vec | undefined) ?? s.pos) : (this.contact?.at ?? (ray ? ray.to : s.moduleWorldPos(module)));
+    audio.struck(s, power, where, { shielded, ray: !!ray, splash, bump: !!at && !module, down: down.map((m) => s.moduleWorldPos(m)) });
     if (near && v && module) {
-      const i = v.numberOf(module), beam = this.game?.beams[this.game.beams.length - 1];
-      const much = clamp(power / 11, 0.35, 2.6);
-      const ray = !this.contact && this.blast !== this.tick && beam?.hit ? beam : null;
-      const where = this.contact?.at ?? (ray ? ray.to : s.moduleWorldPos(module));
+      const i = v.numberOf(module), much = clamp(power / 11, 0.35, 2.6);
       const home = ray ? ray.from : from?.pos ?? where;
-      const back = unit(home.x - where.x, home.y - where.y), splash = this.blast === this.tick && !this.contact;
+      const back = unit(home.x - where.x, home.y - where.y);
       if (shielded) {
         const out = unit(where.x - s.pos.x, where.y - s.pos.y);
         this.ripple(v, between(out, back, 0.4), Math.min(1.4, 0.65 + much * 0.3) * (ray || splash ? 0.6 : 1));
@@ -810,8 +812,9 @@ export class Show extends Picture {
       const p = s.design[Math.floor(Math.random() * s.design.length)], c = Math.cos(s.angle), n = Math.sin(s.angle);
       const x = p.x * 34, y = p.y * 34;
       this.after(rand(0.12, 1.1), () => {
-        const t = this.now - now;
-        this.boom({ x: pos.x + x * c - y * n + vel.x * t * 0.8, y: pos.y + x * n + y * c + vel.y * t * 0.8 }, by(vel, 0.7), rand(9, 17), 3.5);
+        const t = this.now - now, at = { x: pos.x + x * c - y * n + vel.x * t * 0.8, y: pos.y + x * n + y * c + vel.y * t * 0.8 };
+        this.boom(at, by(vel, 0.7), rand(9, 17), 3.5);
+        if (i % 2 === 0) audio.pop(at);
       });
     }
   }

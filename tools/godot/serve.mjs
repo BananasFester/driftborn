@@ -6,11 +6,12 @@ import { ROOT } from './godot.mjs';
 
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.mp3': 'audio/mpeg', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 
-export async function serve() {
+/** `without`: files that match are missing. */
+export async function serve({ without = null } = {}) {
   const dir = join(ROOT, 'public');
   const server = createServer((req, res) => {
     const f = join(dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    if (!f.startsWith(dir) || !existsSync(f) || !statSync(f).isFile()) return res.writeHead(404).end();
+    if (!f.startsWith(dir) || without?.test(f) || !existsSync(f) || !statSync(f).isFile()) return res.writeHead(404).end();
     res.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream' });
     createReadStream(f).pipe(res);
   });

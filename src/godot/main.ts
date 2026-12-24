@@ -1,7 +1,6 @@
 import './page';
 import '../style.css';
 import './look.css';
-import { audio } from '../audio/audio';
 import { BALANCE } from '../game/balance';
 import { SAVE_KEY } from '../game/constants';
 import { spawnShip } from '../game/spawner';
@@ -11,10 +10,12 @@ import { Link } from './link';
 import { Live } from './live';
 import { pinchToZoom } from './pinch';
 import { show } from './show';
+import { audio } from './swaps/audio';
 
 /**
- * The game with Godot as its painter. The rules, the interface and the sound are the live game's own code; Godot runs
- * in the canvas underneath and asks for a frame at a time (link.ts). See docs/GODOT.md.
+ * The game with Godot as its painter. The rules and the interface are the live game's own code, with stand-ins for what
+ * it draws and plays (swaps/). Godot runs in the canvas underneath and asks for a frame at a time (link.ts).
+ * See docs/GODOT.md.
  */
 
 interface EngineClass {
@@ -49,12 +50,13 @@ async function start(): Promise<void> {
   const game = new Live($('game') as HTMLCanvasElement);
   dress(game);
   pinchToZoom(game);
-  audio.setCamera(game.camera);
+  audio.watch(game);
   const link = (window.link = new Link(game));
   Object.assign(window, { game, audio, show, balance: BALANCE, spawnShip, sitesNear }); // for the console, and tools/godot/
   link.onready = () => {
     load.style.opacity = '0';
     load.style.pointerEvents = 'none';
+    audio.ready();
     setTimeout(() => load.remove(), 600);
   };
   const engine = (await (await fetch('engine.json', { cache: 'no-cache' })).json()) as { script: string; config: object };

@@ -55,6 +55,8 @@ class Title extends Picture {
   private hero: Actor | null = null;
   private miner: Actor | null = null;
   private belt: Rock[] = [];
+  /** The outline of the rock that's being mined. */
+  private shape: Float32Array = new Float32Array(1);
   private passing = new Map<Run, Actor>();
   private debt = [0, 0, 0];
   private open = false;
@@ -92,12 +94,13 @@ class Title extends Picture {
       rock(296, 214, 46), rock(-122, -236, 34), rock(-72, -282, 19), rock(-262, 62, 36), rock(-226, 236, 25), rock(352, -128, 29), rock(396, -196, 16), rock(-318, -30, 15), rock(160, 268, 23, 'crystal'),
       rock(-120, 282, 16), rock(420, 60, 30), rock(-470, 262, 33), rock(376, 292, 18), rock(24, -300, 22),
     ];
+    this.shape = profileOf(this.belt[0]);
   }
 
   frame(game: Game, dt: number): void {
+    if (this.clock > 4000) this.close(); // starts again from the top: once an hour nobody minds
     if (!this.open) this.setUp(game);
     const t = (this.clock += dt);
-    if (t > 4000) this.close(); // starts again from the top: once an hour nobody minds
     const { w, h } = game.camera;
     // The scene is laid out for a view 760 tall, its middle at two thirds of the width: the menu has the left.
     this.zoom = Math.min(h / 640, w / 1090);
@@ -159,7 +162,7 @@ class Title extends Picture {
     this.fly(m, 0.12, dt);
     const c = Math.cos(aim), n = Math.sin(aim), from = { x: m.pos.x + c * 30, y: m.pos.y + n * 30 };
     // The surface on the line from the laser to the middle of the rock.
-    const face = aim + Math.PI - rock.angle, shape = profileOf(rock), at = shape[Math.floor((((face / (Math.PI * 2)) % 1) + 1) * shape.length) % shape.length];
+    const face = aim + Math.PI - rock.angle, shape = this.shape, at = shape[Math.floor((((face / (Math.PI * 2)) % 1) + 1) * shape.length) % shape.length];
     const to = { x: rock.pos.x - c * at, y: rock.pos.y - n * at };
     this.beams.push({ from, to, color: LASER, width: 3, power: 1, mining: 1 });
     this.lights.add(from.x, from.y, 8, 60, LASER, 1.3);
