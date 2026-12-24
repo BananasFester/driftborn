@@ -1,16 +1,18 @@
 class_name Scene
 extends RefCounted
 ## Everything in the world, in layers. Most of it is MultiMeshes whose instances arrive ready made; hulls are a mesh
-## each. All of them read what changes from frame to frame out of three small textures.
+## each. All of them read what changes from frame to frame out of one small texture.
 
 const STRIDE := 16
 const HULL := 10 ## Floats per hull in the buffer.
-const TEX := Vector2i(256, 4)
+const DATA := Vector2i(256, 9) ## Lights, hulls and mining cuts, right behind the buffer's header.
+const DATA_AT := 156
+const LIGHTS := 9 ## Where the header says how many lights there are.
 const GLYPHS := Vector2i(1024, 512)
 const WRECK := 8 ## Added to a style's number: torn and cut open.
 const KIT := 16 ## Added to a style's number: made of station parts.
 ## Sections of the buffer.
-enum {LIGHTS, CELLS, HULLS, ROCKS, CUTS, UNDER, PUFFS, SPARKS, CHIPS, FLARES, BOLTS, TRAILS, LOOSE, DARTS, BEAMS, SHIELDS, INK, SITES}
+enum {HULLS, ROCKS, UNDER, PUFFS, SPARKS, CHIPS, FLARES, BOLTS, TRAILS, LOOSE, DARTS, BEAMS, SHIELDS, INK, SITES}
 const MOTES := 56
 
 class Batch:
@@ -20,12 +22,13 @@ class Batch:
 	var size := 0
 	var shown := -1
 
-	func _init(parent: RID, shader: ShaderMaterial, piece: ArrayMesh, room: int) -> void:
+	func _init(parent: RID, order: int, shader: ShaderMaterial, piece: ArrayMesh, room: int) -> void:
 		size = room * STRIDE
 		material = shader
 		RenderingServer.multimesh_allocate_data(mesh, room, RenderingServer.MULTIMESH_TRANSFORM_2D, true, true)
 		RenderingServer.multimesh_set_mesh(mesh, piece.get_rid())
 		RenderingServer.canvas_item_set_parent(item, parent)
+		RenderingServer.canvas_item_set_draw_index(item, order)
 		RenderingServer.canvas_item_set_material(item, shader.get_rid())
 		RenderingServer.canvas_item_add_multimesh(item, mesh)
 		RenderingServer.canvas_item_set_custom_rect(item, true, Rect2(-1e7, -1e7, 2e7, 2e7))
@@ -52,14 +55,14 @@ class Hulls:
 
 var over := CanvasLayer.new() ## Names and markers, over the finished picture.
 var motes := Look.material("motes") ## Dust drifting past: its shader does everything.
+## Layers so far. Each says which it is, bottom first: Godot shuffles those that don't once there are more than 16.
+var _order := 0
 var _batches: Dictionary[int, Batch] = {}
 var _layers: Array[Hulls] = []
 var _meshes: Dictionary[int, ArrayMesh] = {}
 var _materials: Array[ShaderMaterial] = []
 var _index := PackedInt32Array()
-var _lights := _texture(Vector2i(32, 2), Image.FORMAT_RGBAF)
-var _cells := _texture(TEX, Image.FORMAT_RGBAF)
-var _cuts := _texture(TEX, Image.FORMAT_RGBAF)
+var _data := _texture(DATA, Image.FORMAT_RGBAF)
 var _glyphs := _texture(GLYPHS, Image.FORMAT_RG8)
 
 
@@ -89,14 +92,13 @@ func setup(world: SubViewport) -> void:
 	_batch(SPARKS, root, Look.material("spark"), Look.hexadec, 96)
 	_batch(FLARES, root, Look.material("flare", noise), Look.quad, 144)
 	_batch(SHIELDS, root, Look.material("shield"), Look.quad, 48)
-	var dust := Batch.new(root, motes, Look.quad, MOTES)
+	var dust := Batch.new(root, _next(), motes, Look.quad, MOTES)
 	dust.show(MOTES)
 	_batches[-1] = dust
 	var top := Node2D.new()
 	over.add_child(top)
 	_batch(INK, top.get_canvas_item(), Look.material("ink", {"glyphs": _glyphs}), Look.quad, 640)
-	for name: String in ["light_data", "cell_data", "cut_data"]:
-		RenderingServer.global_shader_parameter_set(name, {"light_data": _lights, "cell_data": _cells, "cut_data": _cuts}[name])
+	RenderingServer.global_shader_parameter_set("frame_data", _data)
 	for i in KIT + 8:
 		var from := "kit" if i >= KIT else "module"
 		var m: Dictionary = Look.art["kit" if i >= KIT else "modules"]
@@ -106,23 +108,26 @@ func setup(world: SubViewport) -> void:
 		_materials.append(Look.material("wreck" if i >= WRECK and i < KIT else "ship", hull))
 
 
+func _next() -> int:
+	_order += 1
+	return _order
+
+
 func _batch(which: int, parent: RID, material: ShaderMaterial, piece: ArrayMesh, room: int) -> void:
-	_batches[which] = Batch.new(parent, material, piece, room)
+	_batches[which] = Batch.new(parent, _next(), material, piece, room)
 
 
 func _hulls(parent: RID) -> void:
 	var layer := RenderingServer.canvas_item_create()
 	RenderingServer.canvas_item_set_parent(layer, parent)
+	RenderingServer.canvas_item_set_draw_index(layer, _next())
 	_layers.append(Hulls.new(layer))
 
 
 func draw(raw: PackedByteArray, f: PackedFloat32Array) -> void:
 	const TABLE := 48
-	RenderingServer.global_shader_parameter_set("light_count", int(f[TABLE + LIGHTS * 2 + 1]))
-	_fill(_lights, raw, int(f[TABLE + LIGHTS * 2]))
-	_fill(_cells, raw, int(f[TABLE + CELLS * 2]))
-	if f[TABLE + CUTS * 2] > 0.0:
-		_fill(_cuts, raw, int(f[TABLE + CUTS * 2]))
+	RenderingServer.global_shader_parameter_set("light_count", int(f[LIGHTS]))
+	_data.update(Image.create_from_data(DATA.x, DATA.y, false, Image.FORMAT_RGBAF, raw.slice(DATA_AT * 4, (DATA_AT + DATA.x * DATA.y * 4) * 4)))
 	for which: int in _batches:
 		if which < 0:
 			continue
@@ -136,11 +141,6 @@ func draw(raw: PackedByteArray, f: PackedFloat32Array) -> void:
 	_place(f, int(f[TABLE + HULLS * 2]), int(f[TABLE + HULLS * 2 + 1]))
 
 
-func _fill(into: ImageTexture, raw: PackedByteArray, o: int) -> void:
-	var size := into.get_size()
-	into.update(Image.create_from_data(int(size.x), int(size.y), false, Image.FORMAT_RGBAF, raw.slice(o * 4, o * 4 + int(size.x * size.y) * 16)))
-
-
 func _place(f: PackedFloat32Array, o: int, n: int) -> void:
 	for l in _layers:
 		l.shown = 0
@@ -151,6 +151,7 @@ func _place(f: PackedFloat32Array, o: int, n: int) -> void:
 		if k == l.items.size():
 			var made := RenderingServer.canvas_item_create()
 			RenderingServer.canvas_item_set_parent(made, l.parent)
+			RenderingServer.canvas_item_set_draw_index(made, k)
 			l.items.append(made)
 			l.meshes.append(-1)
 			l.styles.append(-1)

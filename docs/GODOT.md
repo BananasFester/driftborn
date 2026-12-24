@@ -1,18 +1,16 @@
 # Driftborn on Godot
 
-The game is being moved from Canvas 2D to Godot 4.8 for real lighting and heavier sound. The TypeScript game in `src/`
-stays the live one until the Godot version can do everything it does. Until then the Godot version is a preview,
-deployed next to it at `/godot/`.
+The same game with a new picture and new sound. The rules, quests, saves and menus are the TypeScript in `src/`; Godot 4.8
+paints the world with real lighting, and a new mixer in the page plays a new score and new effects. It's deployed next to
+the live game, at `/godot/`, and keeps its own save there (the first time, a copy of the live game's).
 
-**State: playable slice.** Fly, mine, and fight Reavers, on PC and phones. Not ported yet: build mode, stations, quests,
-the Deep, fleet, weapons other than blaster and cannon, saves.
+**Why not all of it in Godot?** The first version ported the rules to GDScript. That would have meant writing the whole game
+twice and keeping both the same. Now one set of rules runs in both versions, saves carry over by themselves, and a phone has
+less to do: the browser compiles TypeScript, while GDScript runs in an interpreter. The price: this can't become a
+standalone Godot app without that rewrite.
 
-Two things stand in for what's missing. `Patrol` sends the Reavers, since there's no map to find them on: one group at a
-time, after at least 40 s of quiet and 15 s with the ship fully mended ("call a Reaver" under the radar, or F3, skips the
-wait). And a full hold is sold on the spot, at the current game's prices, since there's nowhere to dock.
-
-**The plan:** (1) this slice, (2) try it on a real phone and decide, (3) the rest of the rules, (4) the rest of the art,
-(5) the interface, (6) the rest of the sound and music, (7) switch over, carrying saves across.
+**Left to do:** switch over, by serving this version at the live game's address. It has to be the same address, because an
+iPhone's home-screen app has storage of its own.
 
 ## Commands
 
@@ -21,16 +19,14 @@ Godot 4.8 (Windows, self-contained) and its web export templates go in `.godot-t
 
 | Command | What it does |
 |---|---|
-| `node tools/godot/build.mjs` | Exports the web build to `public/godot/` (gitignored); then `npm run dev` serves it at `/godot/index.html` |
-| `node tools/godot/drive.mjs [--touch] [--iphone] [--shots=folder]` | Plays the web build with real input for a minute and checks it: start, sound, flying, mining, zoom, a fight, turning the phone. `--iphone` numbers the fingers like an iPhone |
-| `node tools/godot/playthrough.mjs [--minutes=4] [--mouse] [--reckless]` | Plays on for minutes like a person and logs it: every fight, the quiet and the hull between them, whether MINE answered, the processor time a frame takes. Look at its `--shots` too: they showed bugs the log didn't. `--reckless` loses ships, to test starting again |
-| `node tools/godot/play.mjs crowd --phone --cpu=4 [--shot=x.png]` | Frame times of a scripted scene (`fly`, `mine`, `fight`, `burst`, `crowd`, `title`), with the CPU slowed. `--software` imitates a weak graphics card, `--cap=30` low-power mode, `--gpu` times each pass, `--url=` tests the live page |
-| `node tools/godot/parity.mjs 200` | The same fights in both versions, side by side. Run it after touching rules in either |
-| `<godot> --headless --path godot -s test/session.gd -- poor 1` | Ten minutes of the preview in a few seconds, to check the pace of fights and repairs (aim, then a seed). `test/fights.gd` does single fights |
-| `node tools/godot/bake.mjs [parts]` | Art and numbers from the TypeScript game into `godot/art/` and `godot/data/rules.json` |
-| `node tools/godot/soundcheck.mjs out.wav`, then `audio/check_mix.py out.wav` | Renders a scripted minute through the mixer and measures it (loudness, phone speaker, panning, distance) |
-| `.audio/venv/Scripts/python -I audio/port_sfx.py` / `port_music.py` | Builds the effects / the score into `godot/web/public/`, with reports in `.audio/build/port_sfx` and `port_music` |
-| `.audio/venv/Scripts/python -I tools/godot/icon.py` | Draws the app icon in every size, and the loading page's emblem, into `godot/web/public/icons/` |
+| `node tools/godot/build.mjs [--page]` | Builds both halves into `public/godot/` (gitignored); then `npm run dev` serves it at `/godot/index.html`. `--page`: only the TypeScript half, in a second |
+| `node tools/godot/drive.mjs [--shots=folder]` | Does everything answer? Real input, thumbs and mouse, in four browsers at once |
+| `node tools/godot/playthrough.mjs [chapter ...] [--mouse] [--shots=folder]` | Plays chapters of the story for minutes, like a person, and tells how it went: fights, repairs, what didn't answer, the frame rate. Look at the pictures too: they show what a log doesn't |
+| `node tools/godot/look.mjs --run=tools/godot/scenes.mjs --only=fight,storm,... --out=folder` | Pictures of staged scenes, on a computer or a phone (`--phone`). `--run` takes scenes of your own too |
+| `node tools/godot/bake.mjs [parts]` | Turns the module and rock art in `src/render/` into textures with real shape, in `godot/art/`. Run it after changing that art |
+| `node tools/godot/soundcheck.mjs out.wav [--parade]`, then `audio/check_mix.py out.wav` | Renders a scripted minute, or every effect in turn, through the mixer and measures it |
+| `.audio/venv/Scripts/python -I audio/port_sfx.py [effect ...]` / `port_music.py [piece ...]` | Builds the effects / the score into `godot/web/sound/`, with reports and plots in `.audio/build/` |
+| `.audio/venv/Scripts/python -I tools/godot/icon.py` | Draws the app icon in every size, and the loading page's emblem |
 
 The deploy (`.github/workflows/deploy.yml`) fetches Godot with `tools/godot/setup.sh` (pinned checksums, cached) and
 builds it before the game. If that fails, the game is deployed without `/godot/` and the run shows a warning.
@@ -38,86 +34,124 @@ builds it before the game. If that fails, the game is deployed without `/godot/`
 ## How it's put together
 
 ```
+src/godot/        the page (its own Vite build, vite.godot.config.ts)
+  main.ts         starts the game and the engine
+  page.ts         what the page does for the engine: resolution, frame pace, answers that would make Safari wait
+  live.ts         the game (extends Game): a camera that suits the new picture, and hits reported to the show
+  swaps/          stand-ins for files of the live game, by the same names: renderer, shipArt, rockArt, stationArt, fx, hud,
+                  screens, starmap, audio. The build puts them in place of the originals; everything else is the live game's
+  link.ts         steps the game once a frame and packs what there is to draw into one buffer
+  picture.ts      what a picture is made of: hulls, rocks, particles, lights, beams. Three of them:
+    show.ts         the flight: turns what happens into light, fire, debris and shake
+    title.ts        the scene behind the title
+    yard.ts         the slipway behind build mode
+  hulls.ts, views.ts, places.ts, stations.ts, rocks.ts     ships, stations, wrecks and rocks as meshes, and their state
+  bursts.ts, lights.ts, sky.ts, bodies.ts                  particles, lights, nebula colours, planets
+  ink.ts, markers.ts, radar.ts                             names, bars, arrows and sticks over the world; the radar
+  dress.ts, look.css, index.html                           the panels' new looks, and the loading page
+  sound/          mixer (effects, loops, echo), score (the music), ears (listens to the game), files
 godot/
-  main.gd        states (title, fly, lost), input, zoom, automatic quality, the rehearsal behind the loading page
-  src/sim/       the rules, with no drawing: ship, rock, sim (step), pilot (AI), patrol (when Reavers come); tells
-                 `Events` what happened
-  src/view/      show.gd turns events into light, particles, shake and sound; frame.gd owns the render passes;
-                 ship_view, rock_view, lights, bursts, look (shared meshes, materials, textures)
-  src/ui/        hud (every frame), status and radar (ten times a second), sticks (touch); ink (shapes), words (text)
-  src/sound.gd   collects sounds and sends them to the page once a frame; judges how dangerous things are
-  shaders/       one per kind of thing; `common.gdshaderinc` has the lighting
-  web/           shell.html (loading page); public/ is copied next to the export: audio.js, sfx.json, music/, icons/, the app manifest, licenses.txt
+  main.gd         asks the page for a frame and hands its parts on
+  src/view/       stage (render passes), scene (batches and meshes), look (textures, materials)
+  shaders/        one per kind of thing; common.gdshaderinc has the lighting
+  art/            baked textures, and art.json, which says what is where in them
+  web/            public/ is copied into the build (icons, manifest, licenses); sound/ is what the page plays
+tools/godot/      building, baking and testing
 ```
 
-- **Rules come from the TypeScript game.** Don't type module stats, layouts or balance into Godot: change them in
-  `src/game/` and bake `rules`.
-- **Light:** up to 32 lights sit in a small texture. Each vertex adds them up into a direction and a colour, and the
-  pixel shader applies that to the normal map. A new effect only has to call `lights.flash` or `lights.add`.
-- **Colour:** world shaders are unshaded and write `sqrt(linear) * 0.6`, so brightness past white survives in 8-bit
-  targets. `screen.gdshader` adds bloom, distortion and tone mapping and undoes it.
-- **Particles** are single MultiMesh instances holding up to 16 bits of debris, moved in the vertex shader. Nothing
-  about them runs in GDScript after they're fired.
-- **Quality** drops by itself (100, 75, 58, 45% of the resolution) when the frame rate stays under 56. It shrinks the
-  page's canvas, because most passes cover the whole picture. (`play.mjs --gpu` times them, but not in a way that says
-  much about a phone: a fast card gives the same times at four times the pixels, and the last pass includes waiting for
-  the screen.) A drop that doesn't help is undone: iPhones in low-power mode run browsers at 30 fps whatever is drawn.
-  The readout under the radar shows the frame rate, the resolution and the milliseconds of script in a frame.
-- **Keep graphics calls few:** a phone's browser hands each one to another process. A fight took 5,300 a frame, now
-  1,600. (What they cost on a real phone hasn't been measured.)
-  - The display draws shapes with `box`, `mark` and `plate` (`hud.gd`), never Godot's `draw_circle`, `draw_arc`,
-    `draw_polyline` or polygons: those cost a draw and new buffers each, every frame. All shapes share one shader
-    (`ink.gdshader`) and go out in one draw; text goes through `write`, one draw per letter size, so stick to sizes in use.
-  - `shell.html` answers the questions Godot and Emscripten put to the graphics chip. In Safari each of the 18 or so a
-    frame waited for another process (`sendSync` in WebKit's `RemoteGraphicsContextGLProxyFunctionsGenerated.cpp`).
-    It also has the engine draw straight into the canvas instead of a copy, and halves the rate of 120 Hz phone screens.
-  - `item_buffer_size` in `project.godot` caps the rects and letters in one view at 2,048. Anything past that goes missing.
+- **One buffer a frame.** Godot's main script calls `link.frame()` and gets floats: a header, then sections it passes to the
+  graphics chip without looking inside. `link.ts` and `main.gd` / `scene.gd` read the same layout: change them together.
+- **The show only watches.** Once a frame `show.ts` compares the world with what it drew last. What can't be seen that way
+  (what hit whom, and where) comes from the stand-ins and `Live.damageShip`. The rules don't know any of it is there.
+- **A stand-in** exports the same names as the file it replaces; `export * from` the original keeps what doesn't change. Imports
+  made from inside `swaps/` get the original. Beware: code outside `src/godot/` is type-checked against the original and only
+  gets the stand-in when it runs. If the live game starts using something new from one of these files, the page's build stops
+  at a missing export, but a missing method only shows when it's called.
+- **What changes every frame** (lights, damage, mining cuts) reaches the shaders in one small texture, `frame_data`. A shader may
+  read at most seven textures, that one included: Godot keeps its shared values (the clock, the number of lights) in slot 8, and a
+  shader with more would read them out of a picture. `build.mjs` counts.
+- **Light:** up to 32 lights. Each vertex adds them up into a direction and a colour, and the pixel shader applies that to the
+  normal map. A new effect only has to call `lights.flash` or `lights.add`.
+- **Colour:** world shaders are unshaded and write `sqrt(linear) * 0.6`, so brightness past white survives in 8-bit targets.
+  `screen.gdshader` adds bloom, distortion and tone mapping and undoes it.
+- **Hulls** are one mesh each, built once per layout. Damage, heat, recoil and turrets come from `frame_data`. New modules
+  need art in `MODULE_ART` (`src/render/shipArt.ts`) as before, then a bake.
+- **Particles** are MultiMesh instances holding up to 16 bits of debris each, moved in the vertex shader.
+- **Quality** drops by itself (100, 75, 58, 45% of the resolution) when the frame rate stays under 56 (`pace.ts`), because most
+  passes cover the whole picture. A drop that doesn't help is undone: iPhones in low-power mode run browsers at 30 fps
+  whatever is drawn. While a menu is open or somebody talks, a third of the frames are drawn (`Link.frame`).
+- **Keep graphics calls few:** a phone's browser hands each one to another process. That's why everything is batched, and why
+  all shapes and letters over the world share one draw.
 - **Nothing may be drawn for the first time in a fight.** Building a shader stops the game for a tenth of a second, so
-  `Show.warm` draws one of everything and `main.gd` rehearses a fight behind the loading page. Add new effects to `warm`.
-- **Zoom:** normal zoom shows 760 units from top to bottom on every screen, and the player can go from 0.55 to 2.4 times
-  that (− and +, a pinch on one half of the screen, the wheel). It's kept in `driftborn.preview.zoom`.
-- **Everything needs touch.** Sizes are in CSS pixels; `u` scales them to the screen. Check 844x390. When a button can't
-  do its job, it has to say why (`show.warn`).
+  `link.ts` has one of everything drawn behind the loading page (`REHEARSAL`). A new shader or batch has to be in there.
+- **Zoom:** normal zoom shows 760 units from top to bottom on every screen, and the player can go from 0.55 to 2.4 times that
+  (− and + on the screen or the keyboard, a pinch on one half of the screen, the wheel; `zoom.ts`).
+
+## Textures (`godot/art/`)
+
+| Texture | R, G, B, A |
+|---|---|
+| `module_color`, `kit_color` | neutral colour, coverage |
+| `module_shape`, `kit_shape` | normal x and y, height / 8 units, occlusion |
+| `module_mask`, `kit_mask` | base, paint, second paint, gloss (0.86 and up is glass) |
+| `module_glow`, `kit_glow` | trim, windows, engine, the part's own light |
+| `plating`, `rock_detail` | normal x and y, tone, cavity |
+| `grime` | patches, streaks, scratches, chips |
+| `rock_shape` | normal x and y, height, distance to the edge |
+| `rock_surface` | tone, ore vein, occlusion, crystal |
+| `smoke` | normal x and y, density, wisps |
+| `nebula` | clouds, filaments, dust, a second field of clouds |
+| `stars` | colour, twinkle |
+
+`module_*` are the ships' modules, `kit_*` the parts stations and beacons are made of.
+
+## Sound
+
+Godot's web audio can't filter or echo single sounds, so the page does it all with plain Web Audio, and Godot's own driver is
+off.
+
+- **Effects:** `audio.play(name, { at, level, pitch })`. A new one needs a builder and a level in `audio/port_sfx.py` and an entry
+  in `EFFECTS` in `sound/mixer.ts` (gain, gap, voices, reach, ducking). The rules' own calls (`sfx`, `sfxAt`) are translated in
+  `swaps/audio.ts`; hits are described by `struck`, which knows what hit and how hard.
+- **Distance** makes a sound quieter, duller and more echoing; big blasts arrive late. Rocks nearby add hard echoes, the Hollow is
+  a cavern and a dock a hangar. A bad hit muffles everything for a moment, and losing the ship shuts the world out.
+- **Loops** (engines, other ships, a missile on its way, stations, storms, wells) are asked for every frame by `ears.ts`; one that
+  isn't asked for again fades and is let go.
+- **The score:** six pieces, written in `audio/port_scores.py`. Each is a loop in layers playing in step: `bed`, two tunes that take
+  turns (`song`, `song2`), `tension` (someone's coming), `fight` and `fury` (it's going badly, or it's a big one). Drums come in on
+  the beat; a fight opens and closes with a stroke. `Ears.judge` decides the danger, `MIX` in `score.ts` who is heard when, and
+  `Director` which piece: the place's own first, then others, with silence between them. At most five layers are in memory.
+- **Levels** in `port_sfx.py` are measured as a phone speaker plays them (320 Hz and up), and the deep layers are held to 6 dB above
+  that. Compression flattens a blast, so each one is shaped afterwards with `fall`.
+- Effects with notes in them (`tuned`) are shifted into the key of the piece that's playing.
 
 ## Icon
 
 MOTH, the ship's AI (off the *Lantern*), as an armoured warship with light burning through its seams, in front of an eclipse.
 It's sculpted and lit in `tools/godot/icon.py`, with the hull plating from the baked art. Phones keep the icon a page had when
-it was added to the home screen: remove it and add it again to see a new one. An iPhone's home-screen app has its own
-storage, apart from Safari's, so the switch-over has to happen at the live game's address or saves are left behind.
-
-## Sound
-
-Godot's web audio can't filter or echo single sounds, so the page does it (`web/public/audio.js`, plain Web Audio) and
-Godot's own driver is off. Desktop runs of the project are therefore silent.
-
-- `sound.at(name, position, level, pitch)` for the world, `sound.ui(name)` for the cockpit. A new effect needs a builder
-  and a level in `audio/port_sfx.py` and an entry in `EFFECTS` in `audio.js` (gain, gap, voices, reach, ducking).
-- Distance makes a sound quieter, duller and more echoing; big blasts arrive late. Rocks nearby add hard echoes, a bad
-  hit muffles everything for a moment, and losing the ship shuts the world out.
-- Levels in `port_sfx.py` are measured as a phone speaker plays them (320 Hz and up), and the deep layers are held to
-  6 dB above that. Compression flattens a blast, so each one is shaped afterwards with `fall`.
-- The score is one 40 s loop in five layers playing in step: `bed` and `song` (alone), `tension` (someone's coming),
-  `fight`, `fury` (outnumbered, badly hurt, or nearly won). They come in on the beat, and a fight opens and closes with
-  a stroke. `MIX` in `audio.js` sets who is heard when; `Sound._judge` decides the danger.
-- Volumes are read from the current game's Options (`driftborn.audio`).
+it was added to the home screen: remove it and add it again to see a new one.
 
 ## Things that cost time once
 
-- Shader varyings can't be `out` arguments, and `return` isn't allowed in `vertex()` or `fragment()`.
+- Shader varyings can't be `out` arguments, `return` isn't allowed in `vertex()` or `fragment()`, and built-ins such as `COLOR`
+  can't be used in helper functions.
+- **Canvas items made with `RenderingServer` need a draw index** (`Scene._next`). Without one they all have index 0, and Godot
+  sorts equal ones into any order once there are more than 16: rocks ended up on top of ships.
+- **A shader loop whose length comes from data needs a fixed ceiling with a `break`** (`MOST_LIGHTS`). One wrong number without it
+  hung the graphics chip and took the page down.
 - A 2D MultiMesh buffer is 16 floats per instance: 8 for the transform (the third column is free, read as
   `MODEL_MATRIX[2].xy`), 4 colour, 4 custom. Colour and custom arrive as half floats.
-- Values out of untyped dictionaries need an explicit type (`var d: float = x.y`).
-- `web/public/.gdignore` keeps Godot from importing the music as game assets.
-- Browsers accept lifting a finger as a gesture for starting sound, but not putting one down.
-- An iPhone's silent switch mutes Web Audio unless `navigator.audioSession.type` is `playback`.
+- Glowing layers in the world view use `blend_premul_alpha` with alpha 0, not `blend_add`: the view is transparent.
 - `viewport_set_render_direct_to_screen` gives a black picture on the web.
+- `page.ts` changes `devicePixelRatio` for the engine. Anything with a 2D canvas of its own has to use `ratio()`.
 - Safari's engine runs on Windows: `npx playwright-core install webkit`. It draws the game, but has no audio, and it can't
   tell how fast the game is: an empty page only reaches 43 fps there. Compare script time per frame instead.
-- Late frames in a test may only mean that this computer was busy: other programs have held a frame up for a second.
-  Trust `playthrough.mjs`'s processor time a frame, which counts only the game's own work.
-- `Show.sync` skips whatever is off screen, so it also has to hide it. A view that isn't updated stays where it was last
-  seen (or at the world's origin, if it's new), as a ghost.
-- **Finger numbers** (`InputEventScreenTouch.index`) start at 0 in Chrome, but iPhones hand out huge ones that can come
-  out negative. Never use them as an index, or a number like -1 for "no finger": that broke MINE on a real phone while
-  every test passed. `drive.mjs --iphone` covers it.
+- Late frames in a test may only mean that this computer was busy. Trust the script's time per frame, and repeat a reading.
+- Browsers accept lifting a finger as a gesture for starting sound, but not putting one down. An iPhone's silent switch
+  mutes Web Audio unless `navigator.audioSession.type` is `playback`.
+- **Finger numbers** start at 0 in Chrome, but iPhones hand out huge ones that can come out negative. Never use them as an
+  index, or a number like -1 for "no finger": that broke MINE on a real phone while every test passed. The test's fingers are
+  numbered like an iPhone's now (`FINGERS` in `hands.mjs`).
+- `Input.dispatchTouchEvent` wants every finger for `touchStart` and `touchMove`, but only the one that lifts for `touchEnd`.
+- iPhones can't go full screen in Safari, and in landscape they lose 59 points left and right to the notch
+  (`safe-area-inset`).

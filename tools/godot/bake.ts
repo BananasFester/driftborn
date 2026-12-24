@@ -188,11 +188,6 @@ const parts: Record<string, () => Promise<unknown>> = {
     for (const t of tex) await save(t);
     return { rocks: { cell: CELL_PX, span: SPAN, cols: 4, rows: 3, ore: 8, profiles } };
   },
-  /** Module stats, ship layouts, difficulty knobs, prices and faction colours, so both versions of the game share one source. */
-  async rules() {
-    const [m, t, b, y, palettes] = await Promise.all([import('../../src/game/modules'), import('../../src/game/templates'), import('../../src/game/balance'), import('../../src/game/types'), Promise.resolve(PALETTES)]);
-    return { rules: { modules: m.MODULES, coreGun: m.CORE_GUN, templates: t.TEMPLATES, balance: b.BALANCE, palettes, prices: Object.fromEntries(Object.entries(y.RESOURCE_INFO).map(([k, r]) => [k, r.price])) } };
-  },
   async plating() { await save(plating()); return {}; },
   async wear() { await save(grime()); await save(rockDetail()); return {}; },
   async smoke() { await save(smoke()); return {}; },

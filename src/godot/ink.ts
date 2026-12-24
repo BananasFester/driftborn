@@ -98,9 +98,7 @@ export class Ink {
 
   /** Text with its baseline at y. Returns its width. */
   text(x: number, y: number, text: string, size: number, color: Rgb, alpha = 1, align: Align = 'left', weight = 600, spacing = 0): number {
-    const px = Math.max(1, Math.round(size * this.u)), gap = spacing * this.u;
-    let w = -gap;
-    for (const ch of text) w += this.glyph(ch, px, weight).step + gap;
+    const px = Math.max(1, Math.round(size * this.u)), gap = spacing * this.u, w = this.width(text, size, weight, spacing) * this.u;
     let pen = Math.round(x * this.u - (align === 'center' ? w / 2 : align === 'right' ? w : 0));
     const base = Math.round(y * this.u);
     for (const ch of text) {
@@ -108,6 +106,14 @@ export class Ink {
       if (g.w) this.quad(Math.round(pen) + g.dx + g.w / 2, base + g.dy + g.h / 2, g.w / 2, g.h / 2, 0, GLYPH, 0, g.u, g.v, g.w, g.h, color, alpha);
       pen += g.step + gap;
     }
+    return w / this.u;
+  }
+
+  /** How wide a line of text would be. */
+  width(text: string, size: number, weight = 600, spacing = 0): number {
+    const px = Math.max(1, Math.round(size * this.u));
+    let w = -spacing * this.u;
+    for (const ch of text) w += this.glyph(ch, px, weight).step + spacing * this.u;
     return w / this.u;
   }
 

@@ -10,14 +10,15 @@ const vec3 SKY_COOL = vec3(0.022, 0.046, 0.088);
 const vec3 SKY_WARM = vec3(0.052, 0.030, 0.026);
 
 global uniform float sim_time;
-// Row 0: x, y, height, reach. Row 1: colour times strength.
-global uniform sampler2D light_data : filter_nearest, repeat_disable;
 global uniform int light_count;
-// What changes about hulls and rocks from frame to frame (src/godot/link.ts): runs of texels, 256 to a row.
-global uniform sampler2D cell_data : filter_nearest, repeat_disable;
-global uniform sampler2D cut_data : filter_nearest, repeat_disable;
-#define CELL(i) texelFetch(cell_data, ivec2((i) & 255, (i) >> 8), 0)
-#define CUT(i) texelFetch(cut_data, ivec2((i) & 255, (i) >> 8), 0)
+// What changes from frame to frame (src/godot/link.ts), 256 texels to a row: a row of lights, four about hulls, four of
+// mining cuts. One texture, because Godot keeps its own from slot 8 on, these globals among them: a shader may have
+// seven at most, or it reads the clock out of a picture. tools/godot/build.mjs counts them.
+global uniform sampler2D frame_data : filter_nearest, repeat_disable;
+#define DATA(i) texelFetch(frame_data, ivec2((i) & 255, (i) >> 8), 0)
+#define LIGHT(i) DATA(i)
+#define CELL(i) DATA((i) + 256)
+#define CUT(i) DATA((i) + 1280)
 // Loops over data stop here whatever the data says: a wrong number must never hang the graphics chip.
 const int MOST_LIGHTS = 32;
 const int MOST_CUTS = 24;
@@ -34,12 +35,12 @@ void gather_lights(vec2 p, float z, out vec4 lr, out vec4 lg, out vec4 lb) {
 	lb = vec4(0.0);
 	for (int i = 0; i < MOST_LIGHTS; i++) {
 		if (i >= light_count) break;
-		vec4 at = texelFetch(light_data, ivec2(i, 0), 0);
+		vec4 at = LIGHT(i); // x, y, height, reach
 		vec2 d = at.xy - p;
 		float q = dot(d, d) / (at.w * at.w);
 		if (q >= 1.0) continue;
 		float fall = (1.0 - q) * (1.0 - q) / (1.0 + 6.0 * q);
-		vec3 c = texelFetch(light_data, ivec2(i, 1), 0).rgb * fall;
+		vec3 c = LIGHT(MOST_LIGHTS + i).rgb * fall;
 		vec4 sh = vec4(normalize(vec3(d, at.z - z)), 0.16);
 		lr += sh * c.r;
 		lg += sh * c.g;

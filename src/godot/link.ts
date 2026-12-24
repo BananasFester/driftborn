@@ -19,19 +19,19 @@ import { yard } from './yard';
 
 /**
  * What Godot is given. Once a frame its main script calls `link.frame()`, which steps the game and returns one
- * buffer of floats: a header, then sections the script passes on to the renderer without looking inside (vertex
- * instances, small data textures). godot/main.gd reads the same layout; the two must be changed together.
+ * buffer of floats: a header, a small data texture for the shaders, then sections the script passes on to the renderer
+ * without looking inside. godot/main.gd, scene.gd and stage.gd read the same layout: they must be changed together.
  */
 
 /** Header slots. 12 to 27: shock waves; 28 to 39: the sky; 40 to 43: the nearest gravity well; 44 to 47: how far and how
  * fast the camera has flown, for the dust; 84: how bright the sun's glow is; from 96: planets. */
 const CLOCK = 0, CAM = 1, ZOOM = 3, SIZE = 4, JOLT = 6, HURT = 7, DIM = 8, LIGHTS = 9, QUALITY = 10, NEWS = 11, WAVES = 12, SKY = 28, LENS = 40, DRIFT = 44, TABLE = 48, SUN = 84, PLANETS = 96, HEAD = PLANETS + BODIES;
-/** Sections, each with its offset and its count in the table. An offset of 0: nothing new since last time. */
-const S_LIGHTS = 0, S_CELLS = 1, S_HULLS = 2, S_ROCKS = 3, S_CUTS = 4, S_BURSTS = 5, S_LOOSE = 12, S_DARTS = 13, S_BEAMS = 14, S_SHIELDS = 15, S_INK = 16, S_SITES = 17;
+/** Behind the header, always in the same place, the data texture: a row of lights, four about hulls, four of mining cuts. */
+const TEXELS = 1024, CELLS = HEAD + 256 * 4, CUTS = CELLS + TEXELS * 4, BODY = CUTS + TEXELS * 4;
+/** Then sections, each with its offset and its count in the table. An offset of 0: nothing new since last time. */
+const S_HULLS = 0, S_ROCKS = 1, S_BURSTS = 2, S_LOOSE = 9, S_DARTS = 10, S_BEAMS = 11, S_SHIELDS = 12, S_INK = 13, S_SITES = 14;
 /** Instances Godot has room for in each batch. */
 const ROCKS = 128, LOOSE = 128, DARTS = 64, BEAMS = 64, SHIELDS = 48, SITES = 8, HULLS = 96, HULL = 10;
-/** The data textures: 256 by 4 texels. */
-const TEXELS = 1024;
 /** Frames in which one of everything is drawn, unseen, so that no shader has to be built in the middle of a fight. */
 const REHEARSAL = 12;
 
@@ -46,6 +46,10 @@ export class Link {
   private n = 0;
   private frames = 0;
   private dim = 0;
+  /** Seconds the game has been waiting behind a menu, frames since then, and time since the last picture. */
+  private still = 0;
+  private skipped = 0;
+  private since = 0;
   /** What's being shown. */
   private pic: Picture = title;
   private flown = { x: 0, y: 0, vx: 0, vy: 0, from: { x: 0, y: 0 } };
@@ -59,13 +63,20 @@ export class Link {
     this.pace = new Pace((text) => game.started && game.msg(text, '#8a98a8'));
   }
 
-  /** Steps the game and packs what there is to draw. */
-  frame(): Uint8Array {
+  /** Steps the game and packs what there is to draw; null if the last picture can stay. */
+  frame(): Uint8Array | null {
     const t = performance.now(), delta = Math.max(0, (t - this.last) / 1000);
     this.last = t;
     this.game.frame(Math.min(0.05, delta)); // ends in swaps/renderer.ts, which fills in the picture
     this.pace.step(delta);
-    return this.pack(delta);
+    this.since += delta;
+    // Behind a menu, or while somebody talks, nothing moves: a third of the frames will do, and a phone can cool down.
+    const { game } = this;
+    this.still = game.started && game.paused && game.panel !== 'build' ? this.still + delta : 0;
+    if (this.still > 0.7 && ++this.skipped % 3) return null;
+    const passed = this.since;
+    this.since = 0;
+    return this.pack(passed);
   }
 
   /** The mesh of every hull that's new, and the numbers of those no longer needed. */
@@ -131,7 +142,7 @@ export class Link {
     }
     if (rehearsing) this.rehearse(pic);
     out.fill(0, 0, HEAD);
-    this.n = HEAD;
+    this.n = BODY;
     out[CLOCK] = pic.clock;
     out[CAM] = pic.cam.x;
     out[CAM + 1] = pic.cam.y;
@@ -167,7 +178,7 @@ export class Link {
     this.drift(delta);
 
     out[LIGHTS] = pic.lights.count;
-    out.set(pic.lights.data, this.room(S_LIGHTS, pic.lights.count, pic.lights.data.length));
+    out.set(pic.lights.data, HEAD);
     this.carvings();
     this.hulls();
     this.rocks();
@@ -206,26 +217,25 @@ export class Link {
     out.set([f.x, f.y, f.vx, f.vy], DRIFT);
   }
 
-  /** Every cut in what's on screen, one after the other. Sent again only when a rock was cut, came or went. */
+  /** Every cut in what's on screen, one after the other. Written again only when a rock was cut, came or went. */
   private carvings(): void {
     const list = new Set<Rock>();
     for (const r of this.pic.rocks) if (r.scars.length) list.add(r);
     for (const s of this.pic.shards) if (s.rock.scars.length) list.add(s.rock);
     for (const h of this.pic.hulls) if (h.rock?.scars.length) list.add(h.rock);
-    let key = '';
+    let key = `${show.epoch} `;
     for (const r of list) key += `${r.id}:${r.scars.length} `;
     if (key === this.cutKey) return;
     this.cutKey = key;
     this.cuts.clear();
     if (!list.size) return;
-    const o = this.room(S_CUTS, 1, TEXELS * 4);
     let n = 0;
     for (const r of list) {
       const cuts = show.cutsOf(r);
       if (n + cuts.length > TEXELS) break;
       this.cuts.set(r, [n, cuts.length]);
       for (const s of cuts) {
-        const q = o + n++ * 4;
+        const q = CUTS + n++ * 4;
         out[q] = s.x;
         out[q + 1] = s.y;
         out[q + 2] = s.r;
@@ -236,7 +246,7 @@ export class Link {
 
   /** Ships, stations and wrecks: where each is drawn, and a run of texels with the state of its modules. */
   private hulls(): void {
-    const cells = this.room(S_CELLS, 1, TEXELS * 4), list = this.pic.hulls.slice().sort((a, b) => a.layer - b.layer).slice(0, HULLS);
+    const list = this.pic.hulls.slice().sort((a, b) => a.layer - b.layer).slice(0, HULLS);
     const at = this.room(S_HULLS, 0, HULLS * HULL);
     let texel = 0, n = 0;
     for (const v of list) {
@@ -253,7 +263,7 @@ export class Link {
       out[o + 6] = c * v.scale;
       out[o + 7] = v.pos.x;
       out[o + 8] = v.pos.y;
-      const q = cells + texel * 4;
+      const q = CELLS + texel * 4;
       out[q] = v.power;
       out[q + 1] = v.brokeAt < 0 ? -1 : Math.max(0, this.pic.clock - v.brokeAt);
       out[q + 2] = v.plate.x;

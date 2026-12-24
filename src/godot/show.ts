@@ -78,7 +78,8 @@ export class Show extends Picture {
   private beacon: { stone: HullView; ring: HullView } | null = null;
   /** When each cut was made, counted without the clock's turnovers (see `rewind`). */
   private readonly cutAt = new WeakMap<Scar, number>();
-  private epoch = 0;
+  /** How far the clock has been set back. */
+  epoch = 0;
   private contact: { at: Vec; tick: number } | null = null;
   private blast = -1;
   private flashed = new Map<PlacedModule, number>();

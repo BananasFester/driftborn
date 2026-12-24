@@ -37,16 +37,6 @@ static func material(shader: String, params: Dictionary = {}) -> ShaderMaterial:
 	return m
 
 
-static func color(v: Variant) -> Color:
-	if v is String:
-		return Color(v as String)
-	return Color(v[0] / 255.0, v[1] / 255.0, v[2] / 255.0)
-
-
-static func rgb(c: Color) -> Vector3:
-	return Vector3(c.r, c.g, c.b)
-
-
 static func _quads(n: int) -> ArrayMesh:
 	var v := PackedVector2Array()
 	var ix := PackedInt32Array()
@@ -85,8 +75,3 @@ static func mesh(v: PackedVector2Array, ix: PackedInt32Array, uv := PackedVector
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, flags)
 	return m
-
-
-## Skips the engine's own bounds work for things whose vertices move in the shader.
-static func bounds(node: CanvasItem, r: float) -> void:
-	RenderingServer.canvas_item_set_custom_rect(node.get_canvas_item(), true, Rect2(-r, -r, r * 2, r * 2))

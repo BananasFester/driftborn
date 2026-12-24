@@ -3,20 +3,43 @@ import { sleep } from './chrome.mjs';
 
 const CODES = { Escape: 27, Space: 32, Enter: 13, Minus: 189, Equal: 187 }, NAMES = { Space: ' ', Minus: '-', Equal: '=' };
 
+/**
+ * Runs in the page: numbers the fingers as an iPhone does. Chrome counts up from 2; an iPhone hands out huge numbers that
+ * can come out negative, and code that takes -1 or 0 for "no finger" passes every test and fails on the phone.
+ */
+export const FINGERS = `{
+  const P = PointerEvent.prototype, E = Element.prototype, real = Object.getOwnPropertyDescriptor(P, 'pointerId'), given = new Map();
+  const number = (id) => {
+    if (!given.has(id)) { const used = [...given.values()]; given.set(id, [-1, 0, -1508425417, 1874632190, -2, 1].find((v) => !used.includes(v))); }
+    return given.get(id);
+  };
+  Object.defineProperty(P, 'pointerId', { ...real, get() { const id = real.get.call(this); return this.pointerType === 'touch' ? number(id) : id; } });
+  for (const f of ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']) {
+    const own = E[f];
+    E[f] = function (id) { return own.call(this, [...given].find(([, v]) => v === id)?.[0] ?? id); };
+  }
+  for (const up of ['pointerup', 'pointercancel']) addEventListener(up, (e) => { if (e.pointerType === 'touch') { const id = real.get.call(e); setTimeout(() => given.delete(id)); } }, true);
+} 1`;
+
 export function hands(page, { touch }) {
-  // ---- thumbs: which finger is where. Chrome wants the whole hand each time, and fingers that land or lift apart from
-  // ones that move.
+  // ---- thumbs: which finger is where. Chrome wants the whole hand when fingers move or land, one at a time, and only the
+  // finger in question when it lifts.
   const down = new Map();
   async function put(changes) {
     const now = Object.entries(changes).map(([id, at]) => [Number(id), at]).filter(([id, at]) => (at ? `${down.get(id)}` !== `${at}` : down.has(id)));
-    const send = (type) => page.send('Input.dispatchTouchEvent', { type, touchPoints: [...down].map(([id, [x, y]]) => ({ id, x, y })) });
+    const send = (type, who = [...down]) => page.send('Input.dispatchTouchEvent', { type, touchPoints: who.map(([id, [x, y]]) => ({ id, x, y })) });
     const moved = now.filter(([id, at]) => at && down.has(id));
     for (const [id, at] of moved) down.set(id, at);
     if (moved.length) await send('touchMove');
     for (const [id, at] of now) {
       if (moved.some(([m]) => m === id)) continue;
-      at ? down.set(id, at) : down.delete(id);
-      await send(at ? 'touchStart' : 'touchEnd');
+      if (at) {
+        down.set(id, at);
+        await send('touchStart');
+      } else {
+        await send('touchEnd', [[id, down.get(id)]]);
+        down.delete(id);
+      }
     }
   }
 
@@ -71,11 +94,15 @@ export function hands(page, { touch }) {
       await sleep(50);
       await key(code, 'keyUp');
     },
-    /** Taps or clicks an element, the way it's found on screen. Says whether that worked. */
+    /** Taps or clicks an element, the way it's found on screen. Says whether that worked. Buttons come back a moment after
+     * a talk or a panel, so it looks a few times. */
     async use(selector) {
-      const at = await find(selector);
-      if (at) await tap(at);
-      return !!at;
+      for (let i = 0; i < 6; i++) {
+        const at = await find(selector);
+        if (at) return tap(at).then(() => true);
+        await sleep(100);
+      }
+      return false;
     },
     /** Two fingers on the right half, moved apart (`by` over 1) or together. */
     async pinch(by) {

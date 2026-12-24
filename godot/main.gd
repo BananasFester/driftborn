@@ -31,6 +31,7 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	var from: JavaScriptObject = link.frame()
+	RenderingServer.render_loop_enabled = from != null # nothing new: the last picture stays up
 	if not from:
 		return
 	var raw := JavaScriptBridge.js_buffer_to_packed_byte_array(from)

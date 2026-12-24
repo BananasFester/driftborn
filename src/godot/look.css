@@ -375,6 +375,11 @@ kbd {
 }
 .hud-quest {
   padding: 10px 16px 11px;
+  transition: opacity 0.4s;
+}
+/* In a fight it steps back: nobody may hide behind it. */
+.hud-quest.aside {
+  opacity: 0.38;
 }
 .q-title {
   font-family: var(--head);
@@ -560,6 +565,9 @@ canvas.starmap {
 .trade-row:not(.bp) {
   align-items: baseline;
 }
+.stat {
+  align-items: baseline;
+}
 .stat span:last-child,
 .trade-row > span:nth-child(2):not(.small) {
   font-family: var(--head);
@@ -625,7 +633,7 @@ body.touch .hud-gauges {
   gap: 1px;
 }
 body.touch .gauge {
-  grid-template-columns: 33px 1fr 25px;
+  grid-template-columns: 33px 1fr 29px;
   gap: 5px;
   height: 16px;
 }
@@ -670,6 +678,13 @@ body.touch .hud-quest {
 body.touch .hud-quest .q-title {
   font-size: 12.5px;
 }
+/* On one line, however long the name: it may reach out to the left of the radar. */
+body.touch .hud-region {
+  right: 8px;
+  width: auto;
+  min-width: 104px;
+  white-space: nowrap;
+}
 /* Between the plate and the radar, wherever a notch pushes them. */
 body.touch .t-top {
   left: 228px;
@@ -677,11 +692,21 @@ body.touch .t-top {
   transform: none;
   justify-content: center;
 }
+/* Messages keep between the ship's plate and the quest. */
+body.touch .hud-messages {
+  left: 228px;
+  right: 224px;
+  width: auto;
+  max-width: 440px;
+  margin-inline: auto;
+  transform: none;
+}
 body.touch[data-panel='station'] .hud-messages {
   left: 8px;
+  right: auto;
   top: auto;
   bottom: 8px;
-  transform: none;
+  margin: 0;
   text-align: left;
   width: 34vw;
 }
@@ -757,15 +782,18 @@ body.touch[data-panel='station'] .hud-messages {
       linear-gradient(315deg, var(--line) calc(var(--cut) * 0.7071 + 1px), transparent 0) 100% 100% / var(--size) no-repeat border-box,
       var(--in) padding-box;
     box-shadow: none;
+    z-index: 1;
   }
+  /* What scrolls by fades out above the button, and doesn't show through its cut corners. */
   .build-panel::after {
     content: '';
     display: block;
     position: sticky;
     bottom: -10px;
-    height: 12px;
-    margin: 0 -12px -10px;
-    background: #0a111b;
+    height: 66px;
+    margin: -54px -12px -10px;
+    background: linear-gradient(transparent, #0a111b 16px);
+    pointer-events: none;
   }
   .station-panel > .menu.row:last-child {
     bottom: -10px;

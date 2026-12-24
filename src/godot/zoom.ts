@@ -1,10 +1,11 @@
 import type { Live } from './live';
 
 /**
- * Pinch to zoom, next to two thumbsticks: two fingers that land within a quarter of a second on the same half of the
- * screen are a pinch, whatever the stick of that half was about to do. Listens before the game's own touch controls.
+ * More ways to zoom than the live game has. A pinch, next to two thumbsticks: two fingers that land within a quarter of
+ * a second on the same half of the screen, whatever the stick of that half was about to do (this listens before the
+ * game's own touch controls). And + and − on the keyboard, wherever they are on it.
  */
-export function pinchToZoom(game: Live): void {
+export function zooming(game: Live): void {
   const down = new Map<number, { x: number; y: number; at: number }>();
   let pair: [number, number] | null = null, spread = 0;
   const half = (x: number): boolean => x < game.camera.w / 2;
@@ -43,4 +44,8 @@ export function pinchToZoom(game: Live): void {
   };
   addEventListener('pointerup', up, true);
   addEventListener('pointercancel', up, true);
+  addEventListener('keydown', (e) => {
+    const way = '+='.includes(e.key) ? 1 : '-_−'.includes(e.key) ? -1 : 0;
+    if (way && !e.ctrlKey && !e.metaKey && !e.altKey && flying()) game.zoomBy(1.12 ** way);
+  });
 }

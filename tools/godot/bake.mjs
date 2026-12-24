@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 /**
- * Bakes the game's procedural art into godot/art/ (PNG textures and art.json) by running it in headless Chrome, and
- * copies its rules (module stats, ship layouts, balance, faction colours) to godot/data/rules.json:
+ * Bakes the game's procedural art into godot/art/ (PNG textures and art.json) by running it in headless Chrome:
  *
  *   node tools/godot/bake.mjs            everything
- *   node tools/godot/bake.mjs modules    only some parts: rules, modules, kit, icons, rocks, plating, wear, smoke, sky
+ *   node tools/godot/bake.mjs modules    only some parts: modules, kit, icons, rocks, plating, wear, smoke, sky
  *
- * The parts run side by side, each in its own page. Run it after changing module or rock art, or any of those numbers.
+ * The parts run side by side, each in its own page. Run it after changing module or rock art.
  */
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
@@ -17,7 +16,7 @@ import { openChrome } from './chrome.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = join(ROOT, 'godot/art');
-const ALL = ['rules', 'modules', 'kit', 'icons', 'rocks', 'plating', 'wear', 'smoke', 'sky'];
+const ALL = ['modules', 'kit', 'icons', 'rocks', 'plating', 'wear', 'smoke', 'sky'];
 const parts = process.argv.slice(2).length ? process.argv.slice(2) : ALL;
 
 /** Helpers in shipArt.ts whose painted-on shading the baker replaces with real shape (Recorder in sculpt.ts). */
@@ -109,11 +108,6 @@ const bake = async (part) => {
     const r = await page.evaluate(`bake(${JSON.stringify(part)})`, 60000);
     if (r.failed?.length) console.log(`  not baked: ${r.failed.join('; ')}`);
     delete r.failed;
-    if (r.rules) {
-      mkdirSync(join(ROOT, 'godot/data'), { recursive: true });
-      writeFileSync(join(ROOT, 'godot/data/rules.json'), `${JSON.stringify(r.rules, null, 1)}\n`);
-      delete r.rules;
-    }
     for (const [file, data] of Object.entries(r.files ?? {})) writeFileSync(join(ROOT, file), Buffer.from(data, 'base64'));
     delete r.files;
     Object.assign(art, r);

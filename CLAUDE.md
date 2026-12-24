@@ -3,9 +3,11 @@
 Top-down 2D space game. TypeScript + Vite + Canvas 2D, no game engine, no runtime dependencies.
 Design, story and roadmap live in `docs/DESIGN.md`. Keep it updated when adding content.
 
-A port to Godot 4.8 is under way in `godot/` (tools in `tools/godot/`), served as a preview at `/godot/`. Read
-`docs/GODOT.md` before working on it. `src/` is still the live game, and the source of the port's rules and art: after
-changing module stats, layouts, balance or module and rock art there, run `node tools/godot/bake.mjs`.
+A second version of the game, served at `/godot/`, has a new picture (Godot 4.8, `godot/`) and new sound (`src/godot/sound/`).
+It runs the same rules, quests, saves and menus from `src/`, with stand-ins for what draws and plays (`src/godot/swaps/`).
+Read `docs/GODOT.md` before working on it. A change to the rules or menus reaches both versions; a change to
+`render/`, `game/fx.ts`, `ui/hud.ts`, `ui/starmap.ts` or `audio/audio.ts` usually needs one in its stand-in as well (check with
+`node tools/godot/drive.mjs`), and after changing module or rock art run `node tools/godot/bake.mjs`.
 
 ## Commands
 
@@ -43,6 +45,8 @@ copy of a module that the game doesn't use.
 - `.audio/venv/Scripts/python -I audio/render_music.py [slug ...]`: render the score (all pieces, or the named ones)
   to `public/audio/music/*.mp3` and regenerate `src/audio/musicData.ts`
 - `.audio/venv/Scripts/python -I audio/render_sfx.py`: rebuild every effect into `public/audio/sfx.json`
+- `audio/port_music.py [piece ...]` and `audio/port_sfx.py [effect ...]`: the same for the Godot version, into
+  `godot/web/sound/` (the pieces are written in `audio/port_scores.py`; see `docs/GODOT.md`)
 
 These need the gitignored `.audio/` folder (paths are in `audio/dsp.py`): a venv with numpy, scipy, matplotlib,
 mido, pyloudnorm and soundfile; `sf/GeneralUser-GS.sf2`; the FluidSynth 2.x Windows build under `fluidsynth/`; and

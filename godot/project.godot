@@ -55,7 +55,7 @@ sim_time={
 "type": "float",
 "value": 0.0
 }
-light_data={
+frame_data={
 "type": "sampler2D",
 "value": ""
 }
@@ -66,12 +66,4 @@ light_count={
 texel={
 "type": "float",
 "value": 1.0
-}
-cell_data={
-"type": "sampler2D",
-"value": ""
-}
-cut_data={
-"type": "sampler2D",
-"value": ""
 }

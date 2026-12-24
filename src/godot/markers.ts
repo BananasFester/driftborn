@@ -19,6 +19,8 @@ const ACCENT: Rgb = [0.37, 0.88, 1], INK: Rgb = [0.86, 0.9, 0.94], DARK: Rgb = [
 const LASER: Rgb = [0.49, 1, 0.7], LOCK: Rgb = [1, 0.82, 0.4], SHIELD: Rgb = [0.45, 0.8, 1], GOLD = rgb('#ffd65a'), SIGNAL = rgb('#8fe3ff');
 /** The thumbsticks' size (ui/touch.ts). */
 const REACH = 58;
+/** What the quest goal's label goes by (see `name`). */
+const GOAL = {};
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 
 export class Markers {
@@ -27,6 +29,14 @@ export class Markers {
   private z = 1;
   private w = 0;
   private h = 0;
+  /** Where names stand in this frame (left, right, height), and how visible each one is: see `name`. */
+  private taken: [number, number, number][] = [];
+  private readonly seen = new WeakMap<object, number>();
+  private last = 0;
+  private ease = 0;
+  /** What the display covers. Measured twice a second: asking makes the browser lay the page out. */
+  private covered: DOMRect[] = [];
+  private tick = 0;
   /** Where idle sticks rest: read from the page once per screen size. */
   private rest = { key: '', left: { x: 0, y: 0 }, right: { x: 0, y: 0 } };
 
@@ -42,8 +52,12 @@ export class Markers {
     this.h = c.h;
     this.x = c.w / 2 - show.cam.x * this.z;
     this.y = c.h / 2 - show.cam.y * this.z;
-    this.places();
+    this.taken = [];
+    this.ease = 1 - Math.exp(-9 * Math.max(0, Math.min(0.1, show.now - this.last)));
+    this.last = show.now;
+    if (this.tick++ % 30 === 0) this.covered = [...document.querySelectorAll('.hud-status, .minimap, .hud-quest, .t-top, .t-mine')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
     this.ships();
+    this.places();
     this.numbers();
     if (game.player.dead) return;
     this.edges();
@@ -57,6 +71,15 @@ export class Markers {
 
   private on(p: Vec, margin: number): boolean {
     return p.x > -margin && p.y > -margin && p.x < this.w + margin && p.y < this.h + margin;
+  }
+
+  /** Writes a name, centred. Where one already stands, the next fades until there's room for it. */
+  private name(of: object, x: number, y: number, text: string, size: number, color: Rgb, alpha: number, weight = 600, spacing = 0): void {
+    const w = this.ink.width(text, size, weight, spacing) / 2 + 3, free = !this.taken.some(([a, b, h]) => x - w < b && x + w > a && Math.abs(y - h) < size);
+    const was = this.seen.get(of) ?? (free ? 1 : 0), now = was + ((free ? 1 : 0) - was) * this.ease;
+    this.seen.set(of, now);
+    if (free) this.taken.push([x - w, x + w, y]);
+    if (now > 0.02) this.ink.text(x, y, text, size, color, alpha * now, 'center', weight, spacing);
   }
 
   /** A dashed circle round a place, as far as it's in view. */
@@ -85,21 +108,21 @@ export class Markers {
       const c = rgb(p.color);
       this.ring(p.pos, p.radius, c, 0.22, 22);
       const at = this.at({ x: p.pos.x, y: p.pos.y - p.radius });
-      if (this.on(at, 100)) ink.text(at.x, at.y - 9, p.name.toUpperCase(), 13, c, 0.62, 'center', 600, 2.5);
+      if (this.on(at, 100)) this.name(p, at.x, at.y - 9, p.name.toUpperCase(), 13, c, 0.62, 600, 2.5);
     }
     for (const st of game.stations) {
       const h = st.hulk, reach = h ? h.stats.radius + 22 : st.radius * 1.5 + 18, at = this.at({ x: st.pos.x, y: st.pos.y + reach });
       const c = rgb(FACTIONS[st.faction].color);
       this.ring(st.pos, st.radius + 160, c, 0.16, 16); // where docking works
       if (!this.on(at, 120)) continue;
-      ink.text(at.x, at.y + 6, st.name, 15, c, 1, 'center');
+      this.name(st, at.x, at.y + 6, st.name, 15, c, 1);
       ink.text(at.x, at.y + 23, h ? 'Your station' : `${FACTIONS[st.faction].name} · ${game.rep.standing(st.faction)}`, 12, c, 0.7, 'center', 400);
       if (h && h.hull < h.stats.maxHull) this.bar(at.x, at.y + 31, 80, 4, h.hull / h.stats.maxHull, c);
     }
     for (const s of game.explore.active) {
       if (game.explore.state(s.id) !== 'known' || s.kind === 'outpost') continue;
       const at = this.at({ x: s.pos.x, y: s.pos.y - (s.kind === 'storm' || s.kind === 'well' ? s.radius * 0.6 : 160) });
-      if (this.on(at, 100)) ink.text(at.x, at.y, s.name.toUpperCase(), 13, rgb(SITE_INFO[s.kind].color), 0.65, 'center', 600, 2.5);
+      if (this.on(at, 100)) this.name(s, at.x, at.y, s.name.toUpperCase(), 13, rgb(SITE_INFO[s.kind].color), 0.65, 600, 2.5);
     }
   }
 
@@ -123,7 +146,7 @@ export class Markers {
         this.bar(p.x, top, w, 3, s.hull / s.stats.maxHull, c, 0.9 * dim);
         if (shield) ink.box(p.x - w / 2, top - 4, w * clamp01(s.shield / s.stats.maxShield), 2, SHIELD, 0.85 * dim);
       }
-      ink.text(p.x, top - (hurt || (foe && shield) ? 8 : 0), s.name, 11, c, 0.88 * dim, 'center', 500);
+      this.name(s, p.x, top - (hurt || (foe && shield) ? 8 : 0), s.name, 11, c, 0.88 * dim, 500);
     }
     if (lock) {
       const p = this.at(lock.pos), r = lock.radius * z + 14;
@@ -148,33 +171,53 @@ export class Markers {
     }
   }
 
-  /** A point pushed in to the edge of the screen (clear of a notch), and the way there. */
+  /** A point pushed in to the edge of the screen (clear of a notch and of the display's plates), and the way there. */
   private edge(p: Vec, margin: number): { x: number; y: number; a: number; out: boolean } {
     const pad = insets(), x0 = pad.left + margin, x1 = this.w - pad.right - margin, y0 = pad.top + margin, y1 = this.h - pad.bottom - margin;
     const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, a = Math.atan2(p.y - my, p.x - mx);
     if (p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1) return { ...p, a, out: false };
     const k = Math.min((x1 - mx) / Math.abs(Math.cos(a) || 1e-6), (y1 - my) / Math.abs(Math.sin(a) || 1e-6));
-    return { x: mx + Math.cos(a) * k, y: my + Math.sin(a) * k, a, out: true };
+    let x = mx + Math.cos(a) * k, y = my + Math.sin(a) * k;
+    const under = (x: number, y: number): DOMRect | undefined => this.covered.find((r) => x > r.left - margin && x < r.right + margin && y > r.top - margin && y < r.bottom + margin);
+    for (let i = 0, r = under(x, y); r && i < 4; i++, r = under(x, y)) {
+      // To the nearest side of the plate, if there's one with nothing else in the way.
+      const m = margin + 0.5, ways = [[r.left - m, y], [r.right + m, y], [x, r.top - m], [x, r.bottom + m]]
+        .filter(([u, v]) => u >= x0 && u <= x1 && v >= y0 && v <= y1)
+        .map(([u, v]) => ({ u, v, far: Math.abs(u - x) + Math.abs(v - y) + (under(u, v) ? 1000 : 0) })).sort((p, q) => p.far - q.far);
+      if (!ways.length) break;
+      x = ways[0].u;
+      y = ways[0].v;
+    }
+    return { x, y, a, out: true };
+  }
+
+  /** An arrow at the screen's edge, and its label behind it: sideways or up and down, whichever clears it sooner. */
+  private pointer(of: object, e: { x: number; y: number; a: number }, text: string, color: Rgb): void {
+    const dx = Math.cos(e.a), dy = Math.sin(e.a);
+    const back = Math.min((this.ink.width(text, 12, 600, 0) / 2 + 18) / Math.abs(dx || 1e-6), 22 / Math.abs(dy || 1e-6));
+    this.ink.mark(ARROW, e.x, e.y, 11, 11, color, 1, 0, e.a);
+    this.name(of, e.x - dx * back, e.y - dy * back + 4, text, 12, color, 1);
   }
 
   private edges(): void {
-    const { game, ink } = this, me = game.player;
-    for (const s of game.ships) {
-      if (s.dead || !game.rep.hostile('player', s.faction)) continue;
-      const d = Math.hypot(s.pos.x - me.pos.x, s.pos.y - me.pos.y), p = this.at(s.pos);
-      if (d > SENSOR_RANGE * 0.6 || this.on(p, 0)) continue;
-      const e = this.edge(p, 22), c = rgb(FACTIONS[s.faction].color);
-      ink.mark(ARROW, e.x, e.y, 9, 9, c, 0.9, 0, e.a);
-      ink.text(e.x - Math.cos(e.a) * 22, e.y - Math.sin(e.a) * 20 + 4, String(Math.round(d)), 11, c, 0.9, 'center', 500);
-    }
-    const wp = game.quests.waypoint();
+    const { game, ink } = this, me = game.player, wp = game.quests.waypoint();
     if (wp) {
       const e = this.edge(this.at(wp), 50);
-      if (e.out) {
-        const d = Math.round(Math.hypot(wp.x - me.pos.x, wp.y - me.pos.y));
-        ink.mark(ARROW, e.x, e.y, 11, 11, GOLD, 1, 0, e.a);
-        ink.text(e.x - Math.cos(e.a) * 34, e.y - Math.sin(e.a) * 26 + 4, `${wp.label} · ${d}m`, 12, GOLD, 1, 'center');
-      } else ink.mark(ARROW, e.x, e.y - 20 - 2 * Math.sin(this.show.now * 4), 9, 9, GOLD, 0.95, 0, Math.PI / 2);
+      if (e.out) this.pointer(GOAL, e, `${wp.label} · ${Math.round(Math.hypot(wp.x - me.pos.x, wp.y - me.pos.y))}m`, GOLD);
+      else ink.mark(ARROW, e.x, e.y - 20 - 2 * Math.sin(this.show.now * 4), 9, 9, GOLD, 0.95, 0, Math.PI / 2);
+    }
+    // A hostile station's guns reach further than a phone shows. Not if the station or its name is in view.
+    for (const st of game.stations) {
+      const d = Math.hypot(st.pos.x - me.pos.x, st.pos.y - me.pos.y), at = this.at(st.pos);
+      if (!st.weapon || d > st.weapon.range * 1.2 || !game.rep.hostile('player', st.faction)) continue;
+      if (this.on(at, 0) || this.on({ x: at.x, y: at.y + st.radius * 1.5 * this.z }, 0)) continue;
+      this.pointer(st.pos, this.edge(at, 30), `${st.name} · ${Math.round(d)}m`, rgb(FACTIONS[st.faction].color));
+    }
+    const foes = game.ships.filter((s) => !s.dead && game.rep.hostile('player', s.faction)).map((s) => ({ s, p: this.at(s.pos), d: Math.hypot(s.pos.x - me.pos.x, s.pos.y - me.pos.y) }));
+    for (const { s, p, d } of foes.filter((f) => f.d <= SENSOR_RANGE * 0.6 && !this.on(f.p, 0)).sort((a, b) => a.d - b.d)) {
+      const e = this.edge(p, 22), c = rgb(FACTIONS[s.faction].color);
+      ink.mark(ARROW, e.x, e.y, 9, 9, c, 0.9, 0, e.a);
+      this.name(s, e.x - Math.cos(e.a) * 22, e.y - Math.sin(e.a) * 20 + 4, String(Math.round(d)), 11, c, 0.9, 500);
     }
     for (const { site, state } of game.explore.marked()) {
       if (state !== 'signal') continue;
@@ -183,7 +226,7 @@ export class Markers {
       const e = this.edge(this.at(site.pos), 34);
       ink.mark(ROUND, e.x, e.y, 10, 10, SIGNAL, 0.85, 1.5);
       ink.text(e.x, e.y + 5, '?', 14, SIGNAL, 0.9, 'center', 700);
-      ink.text(e.x, e.y + 24, `${(d / 1000).toFixed(1)}k`, 10, SIGNAL, 0.85, 'center', 500);
+      this.name(site, e.x, e.y + 24, `${(d / 1000).toFixed(1)}k`, 10, SIGNAL, 0.85, 500);
     }
   }
 

@@ -3,14 +3,15 @@ import '../style.css';
 import './look.css';
 import { BALANCE } from '../game/balance';
 import { SAVE_KEY } from '../game/constants';
+import { MODULES } from '../game/modules';
 import { spawnShip } from '../game/spawner';
 import { sitesNear } from '../game/universe';
 import { dress } from './dress';
 import { Link } from './link';
 import { Live } from './live';
-import { pinchToZoom } from './pinch';
 import { show } from './show';
 import { audio } from './swaps/audio';
+import { zooming } from './zoom';
 
 /**
  * The game with Godot as its painter. The rules and the interface are the live game's own code, with stand-ins for what
@@ -49,10 +50,10 @@ async function start(): Promise<void> {
   await Promise.race([Promise.all([400, 600, 700].map((w) => document.fonts.load(`${w} 13px Oxanium`))), new Promise((r) => setTimeout(r, 2500))]);
   const game = new Live($('game') as HTMLCanvasElement);
   dress(game);
-  pinchToZoom(game);
+  zooming(game);
   audio.watch(game);
   const link = (window.link = new Link(game));
-  Object.assign(window, { game, audio, show, balance: BALANCE, spawnShip, sitesNear }); // for the console, and tools/godot/
+  Object.assign(window, { game, audio, show, balance: BALANCE, modules: MODULES, spawnShip, sitesNear }); // for the console, and tools/godot/
   link.onready = () => {
     load.style.opacity = '0';
     load.style.pointerEvents = 'none';

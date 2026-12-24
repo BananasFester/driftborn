@@ -29,7 +29,18 @@ const run = (what, args, bad = () => false) =>
     });
   });
 
+/** Godot keeps textures of its own from slot 8 on, among them the one with the clock: a shader with more than seven covers it. */
+function countTextures() {
+  const dir = join(SRC, 'shaders');
+  const whole = (f) => readFileSync(join(dir, f), 'utf8').replace(/\/\/.*$/gm, '').replace(/#include "(.+?)"/g, (_, part) => whole(part));
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.gdshader'))) {
+    const n = whole(f).match(/uniform sampler2D/g)?.length ?? 0;
+    if (n > 7) throw new Error(`godot/shaders/${f} reads ${n} textures; seven is the most (see common.gdshaderinc)`);
+  }
+}
+
 async function engine() {
+  countTextures();
   const call = (...args) => run(godot(), ['--headless', '--path', SRC, ...args], (l) => /ERROR|error:/i.test(l));
   if (!existsSync(join(SRC, '.godot/imported'))) await call('--import');
   await call(has('--debug') ? '--export-debug' : '--export-release', 'Web', join(OUT, 'shell.html'));

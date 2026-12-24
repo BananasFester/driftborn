@@ -37,6 +37,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
     const d = JSON.parse(m.data);
     if (d.id) {
       const w = waiting.get(d.id);
+      if (!w) return; // it took so long that nobody is waiting any more
       waiting.delete(d.id);
       if (d.error) w.fail(new Error(`${w.method}: ${d.error.message}`));
       else w.ok(d.result);
@@ -101,6 +102,7 @@ export async function openChrome({ url, width = 1280, height = 720, dpr = 1, tou
       throw new Error(`gave up waiting for ${expression}\n  page: ${where}\n${logs.slice(-20).join('\n')}`);
     },
     async screenshot() {
+      if (touch) await sleep(60); // a finger still on the move would be reported at a fraction of its position (`dpr`)
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
     },
     async close() {

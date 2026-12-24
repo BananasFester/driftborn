@@ -20,6 +20,8 @@ interface Message {
   text: string;
   color: string;
   t: number;
+  /** What it says is knocked out: see `push`. */
+  out: string[];
 }
 
 interface Gauge {
@@ -32,6 +34,7 @@ interface Gauge {
 }
 
 const SHOWN = 7000;
+const OUT = /^The (.+) is knocked out\. /;
 const TINT: Record<Category, string> = { frame: '#7d95ab', drive: '#5fb4e8', weapon: '#e8a860', system: '#78d6b4', station: '#b9a7ff' };
 
 export class Hud {
@@ -90,8 +93,17 @@ export class Hud {
   }
 
   push(text: string, color: string): void {
-    this.messages.push({ text, color, t: performance.now() });
-    if (this.messages.length > 6) this.messages.shift();
+    const now = performance.now(), part = OUT.exec(text)?.[1], told = part && this.messages.find((m) => m.out.length && now - m.t < SHOWN);
+    if (part && told) {
+      // Everything lost in one fight goes into one message: a stack of them would cover the ship.
+      if (!told.out.includes(part)) told.out.push(part);
+      const n = told.out.length;
+      if (n > 1) told.text = `${n > 3 ? `${Math.max(n, this.game.player.offline.length)} modules` : `The ${told.out.slice(0, -1).join(', the ')} and the ${told.out[n - 1]}`} are knocked out. MOTH will patch them once we're clear of the fight.`;
+      told.t = now;
+      return;
+    }
+    this.messages.push({ text, color, t: now, out: part ? [part] : [] });
+    if (this.messages.length > (device.touch ? 4 : 6)) this.messages.shift();
   }
 
   private set(el: HTMLElement, html: string): void {
@@ -114,7 +126,7 @@ export class Hud {
     const g = this.game;
     if (!g.started) return;
     const p = g.player, s = p.stats, el = this.el;
-    this.tick++;
+    this.tick++; // whatever isn't done every time is due the first time, or the plates would change size as it comes in
     this.show(this.hull, p.hull, s.maxHull);
     this.show(this.shield, p.shield, s.maxShield);
     this.hull.root.classList.toggle('low', p.hull < s.maxHull * 0.3);
@@ -122,11 +134,11 @@ export class Hud {
     const used = g.cargoUsed();
     this.show(this.cargo, used, s.cargo);
     this.cargo.root.classList.toggle('full', used >= s.cargo);
-    if (this.tick % 5 === 0) this.diagram();
+    if (this.tick % 5 === 1) this.diagram();
 
     this.set(el.goods, CARGO_RESOURCES.filter((r) => r !== 'voidglass' || g.cargo[r] > 0)
       .map((r) => `<span style="color:${RESOURCE_INFO[r].color}" title="${RESOURCE_INFO[r].name}">${sign(r)}<em>${RESOURCE_INFO[r].name}</em>${g.cargo[r]}</span>`).join(''));
-    if (this.tick % 8 === 0) this.set(el.drive, `<span style="color:${RESOURCE_INFO.credits.color}" title="Credits">${sign('credits')}<b>${g.cargo.credits}</b></span> · Power <b class="${s.powerUse > s.powerGen ? 'neg' : ''}">${s.powerUse}/${s.powerGen}</b> · <b>${Math.round(Math.hypot(p.vel.x, p.vel.y))}</b> m/s`);
+    if (this.tick % 8 === 1) this.set(el.drive, `<span style="color:${RESOURCE_INFO.credits.color}" title="Credits">${sign('credits')}<b>${g.cargo.credits}</b></span> · Power <b class="${s.powerUse > s.powerGen ? 'neg' : ''}">${s.powerUse}/${s.powerGen}</b> · <b>${Math.round(Math.hypot(p.vel.x, p.vel.y))}</b> m/s`);
     const out = p.offline.length, mending = !p.dead && g.repairing();
     this.set(el.state, p.dead ? '' : out ? `<span class="out">${out} module${out > 1 ? 's' : ''} out</span> ${mending ? '· MOTH is patching' : '· patched once clear'}` : mending ? '<span class="mend">Repairing hull</span>' : '');
 
@@ -141,6 +153,7 @@ export class Hud {
         }).join('')
       : g.flags.act1Complete ? '<div class="q-title">Act I complete</div><div class="dim">Free roam. More story coming soon.</div>' : '');
     el.quest.classList.toggle('hidden', !this.cache.get(el.quest));
+    if (this.tick % 12 === 1) el.quest.classList.toggle('aside', g.hostilesNear(1100));
 
     const now = performance.now();
     this.messages = this.messages.filter((m) => now - m.t < SHOWN);
@@ -156,7 +169,7 @@ export class Hud {
     }
     this.set(el.prompt, prompt);
 
-    if (this.tick % 3 === 0 && !this.root.classList.contains('hidden')) drawRadar(g, this.radar, device.touch ? 104 : 190);
+    if (this.tick % 3 === 1 && !this.root.classList.contains('hidden')) drawRadar(g, this.radar, device.touch ? 104 : 190);
     if (this.tick % 20 === 1) {
       const region = regionAt(p.pos);
       this.set(el.region, region

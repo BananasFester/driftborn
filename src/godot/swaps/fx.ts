@@ -1,5 +1,5 @@
 import type { Vec } from '../../core/vec';
-import type { ParticleKind } from '../../game/entities';
+import type { FloatText, ParticleKind } from '../../game/entities';
 import type { Game } from '../../game/game';
 import type { Ship } from '../../game/ship';
 import { rgb } from '../colors';
@@ -56,6 +56,43 @@ export function jettisonFx(_game: Game, pos: Vec, color: string, amount: number,
   show.vent(pos, rgb(color), amount, baseVel, dir);
 }
 
+/**
+ * Things coming aboard are counted up in one number per kind, which stays put while it counts and then floats away. A
+ * "+1" for each of them would be a heap nobody can read.
+ */
+class Count implements FloatText {
+  readonly pos: Vec;
+  readonly maxLife = 1.4;
+  text = '';
+  life = 0;
+  private n = 0;
+  private y: number;
+
+  /** `lift`: how far it has to stand above the others that are counting. */
+  constructor(readonly what: string, readonly color: string, at: Vec, readonly row: number, lift: number) {
+    const me = this;
+    this.y = at.y - 20;
+    this.pos = { x: at.x, get y() { return me.y - lift; }, set y(v) { if (me.life < 0.95) me.y = v + lift; } }; // the game lifts all texts
+  }
+
+  add(n: number, at: Vec): void {
+    this.n += n;
+    this.text = `+${this.n} ${this.what}`;
+    this.life = this.maxLife;
+    this.pos.x += (at.x - this.pos.x) * 0.3;
+    this.y += (at.y - 20 - this.y) * 0.3;
+  }
+}
+
 export function floatText(game: Game, pos: Vec, text: string, color: string): void {
-  game.texts.push({ pos: { x: pos.x, y: pos.y - 20 }, text, color, life: 1.4, maxLife: 1.4 });
+  const more = /^\+(\d+) (.+)$/.exec(text);
+  if (!more) return void game.texts.push({ pos: { x: pos.x, y: pos.y - 20 }, text, color, life: 1.4, maxLife: 1.4 });
+  const counts = game.texts.filter((t) => t instanceof Count), rows = counts.map((c) => c.row);
+  let count = counts.find((c) => c.what === more[2] && c.life > 0.4);
+  if (!count) {
+    let row = 0;
+    while (rows.includes(row)) row++;
+    game.texts.push((count = new Count(more[2], color, pos, row, (row * 17) / game.camera.zoom)));
+  }
+  count.add(Number(more[1]), pos);
 }

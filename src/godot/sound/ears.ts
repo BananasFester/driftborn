@@ -148,12 +148,14 @@ export class Ears {
    * flicker as ships circle.
    */
   private judge(game: Game, p: Ship, dt: number, m: Mixer): void {
-    let foe: Ship | null = null, near = 1900, against = 0;
+    let foe: Ship | null = null, near = 1900, against = 0, hunting = false;
     if (!p.dead && !game.dockedAt) {
       for (const s of game.ships) {
         if (s === p || s.dead || s.routed || !game.rep.hostile('player', s.faction)) continue;
         const d = gap(s.pos, p.pos) - s.stats.radius * 0.5;
         if (d < 950 && s.stats.dps > 0) against += s.design.length;
+        // Long guns start a fight before anyone is close.
+        if (d < 1900 && s.lastAttacker?.faction === 'player' && game.time - s.lastAttackedAt < 4) hunting = true;
         if (d < near) {
           near = d;
           foe = s;
@@ -162,7 +164,7 @@ export class Ears {
     }
     let now: Danger = 0;
     if (!p.dead && !game.dockedAt && game.time - p.lastAttackedAt < 4) now = 2;
-    if (foe) now = now || (near < 720 && foe.stats.dps > 0) ? 2 : 1;
+    if (foe) now = now || hunting || (near < 720 && foe.stats.dps > 0) ? 2 : 1;
     if (now === 2 && (p.hull < p.stats.maxHull * 0.5 || against > p.design.length * 1.2 || (foe && foe.design.length > 7 && foe.hull < foe.stats.maxHull * 0.4))) now = 3;
     if (now >= this.danger) {
       // A Reaver that finds you makes sure you know.
