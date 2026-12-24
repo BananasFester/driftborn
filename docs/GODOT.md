@@ -22,6 +22,7 @@ Godot 4.8 (Windows, self-contained) and its web export templates go in `.godot-t
 | `node tools/godot/build.mjs [--page]` | Builds both halves into `public/godot/` (gitignored); then `npm run dev` serves it at `/godot/index.html`. `--page`: only the TypeScript half, in a second |
 | `node tools/godot/drive.mjs [--shots=folder]` | Does everything answer? Real input, thumbs and mouse, in four browsers at once |
 | `node tools/godot/playthrough.mjs [chapter ...] [--mouse] [--shots=folder]` | Plays chapters of the story for minutes, like a person, and tells how it went: fights, repairs, what didn't answer, the frame rate. Look at the pictures too: they show what a log doesn't |
+| `node tools/godot/same.mjs` | Do both versions still play the same? Compares the world they make and 200 fights of four kinds, in a minute and a half |
 | `node tools/godot/look.mjs --run=tools/godot/scenes.mjs --only=fight,storm,... --out=folder` | Pictures of staged scenes, on a computer or a phone (`--phone`). `--run` takes scenes of your own too |
 | `node tools/godot/bake.mjs [parts]` | Turns the module and rock art in `src/render/` into textures with real shape, in `godot/art/`. Run it after changing that art |
 | `node tools/godot/soundcheck.mjs out.wav [--parade]`, then `audio/check_mix.py out.wav` | Renders a scripted minute, or every effect in turn, through the mixer and measures it |

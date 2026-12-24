@@ -123,6 +123,28 @@ const CHAPTERS = {
       await p.look();
     },
   },
+  alliance: {
+    save: () => save({ ship: ACT1, at: [900, 100], quest: 'm11_alliance', cargo: { scrap: 20, ore: 38, credits: 500 }, known: ['reactor', 'armor', 'shield'], rep: { guild: touch ? 49 : 47 }, flags: { reaverPressure: true, rustAwake: true, charters: 1 } }), // with thumbs by trading, with the mouse by hunting
+    async play({ p, log, snap }) {
+      const done = (g) => g.quest?.id !== 'm11_alliance', standing = () => p.ev('Math.round(game.rep.values.guild)');
+      if (!(await p.dock('haven', 60))) return;
+      await p.press('[data-action=sell][data-arg="ore:all"]', 'selling the ore');
+      log(`standing with the Guild: ${await standing()}`);
+      await p.look();
+      await snap('sold');
+      await p.undock();
+      await p.run('an ally of the Guild', 200, async (g) => {
+        if (done(g)) return true;
+        if (p.trouble(g)) await p.fight(done);
+        else await p.fly(g, ...(p.course(g, g.blips[0] ?? { x: 3300 + 900 * Math.cos(g.t / 12), y: 1300 + 900 * Math.sin(g.t / 12) }, 500) ?? [null]));
+        return null;
+      }, true);
+      await p.look();
+      await p.rest();
+      await snap('ally');
+      log((await p.ev('!!game.flags.act1Complete')) ? `Act I complete; standing ${await standing()}` : `not an ally yet: ${await standing()}`);
+    },
+  },
   deep: {
     save: () => save({ ship: LATE, at: [-13100, -12300], cargo: { scrap: 30, credits: 900 }, known: ['reactor', 'armor', 'shield', 'cannon'], rep: { guild: 55 }, flags: { reaverPressure: true, rustAwake: true, act1Complete: true } }),
     async play({ p, log, snap, page, touch }) {
